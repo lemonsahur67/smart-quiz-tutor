@@ -237,6 +237,20 @@ public class SelfTest {
         check(lastAsk[0].equals("0/3/3 avoid"), "top-up asks only for the missing types and lists questions to avoid");
         check(full.get(4).correctAnswerText().equals("long answer that continues"), "answer broken over two lines is joined");
         check(AIResponseParser.parseQuiz("===QUIZ===\nTF|t|TRUE\n", 1).getCount() == 1, "a top-up may return one question");
+        // 8e. Home list: sets from the same files stay together, the one with no focus first
+        FileManager.saveSource("S0060.txt", "Arrays notes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        FileManager.saveSource("S0061.txt", "Other notes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StudySet focused = new StudySet("S0060", "user1", "Arrays", "TEXT", "S0060.txt", "Loops", "d");
+        StudySet other = new StudySet("S0061", "user1", "Other", "TEXT", "S0061.txt", "", "d");
+        sets.add(focused);
+        sets.add(other);
+        StudySet[] home = sets.listFor("user1");
+        int at = -1;
+        for (int i = 0; i < home.length; i++) if (home[i] == set) at = i;
+        check(home[0] == other && at > 0 && at + 1 < home.length && home[at + 1] == focused,
+                "Home groups notes from the same files, no-focus first");
+        check(sets.sameFiles(set, focused) && !sets.sameFiles(set, other), "same files recognised by content");
+
         String prompt = AIService.quizPrompt(new int[] {0, 2, 2}, "EASY", "", "- m1\n");
         check(prompt.contains("Do NOT write any MCQ") && prompt.contains("DIFFERENT") && prompt.contains("exactly 4 lines"),
                 "quiz prompt: per-type counts and questions to avoid");

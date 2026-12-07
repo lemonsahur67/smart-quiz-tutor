@@ -30,6 +30,21 @@ class HomePanel extends JPanel {
         add(top, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        // focused notes sit indented under the notes made from the same files
+        list.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(JList<?> l, Object value, int index,
+                                                                    boolean selected, boolean focus) {
+                super.getListCellRendererComponent(l, value, index, selected, focus);
+                StudySet s = (StudySet) value;
+                StudySet prev = index > 0 ? (StudySet) l.getModel().getElementAt(index - 1) : null;
+                if (!s.isSample() && !s.getFocus().isEmpty() && prev != null && !prev.isSample() && frame.sets.sameFiles(prev, s)) {
+                    setText("        ↳  focus: " + s.getFocus() + "  —  " + s.getQuizCount() + " quiz"
+                            + (s.getQuizCount() == 1 ? "" : "zes") + "  (" + s.getCreatedAt().replace('T', ' ') + ")");
+                }
+                return this;
+            }
+        });
         add(new JScrollPane(list), BorderLayout.CENTER);
 
         JButton create = new JButton("New study set");

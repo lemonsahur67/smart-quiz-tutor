@@ -471,15 +471,60 @@ public class StudySetManager {
         return null;
     }
 
-    /** The user's own sets (newest first) followed by the samples. */
+    /**
+     * The user's own sets, then the samples. Sets made from the same files are kept together (the group sits
+     * where its newest set would be): the notes with no focus first, then the focused notes, oldest first.
+     */
     public StudySet[] listFor(String username) {
-        StudySet[] out = new StudySet[count];
+        StudySet[] own = new StudySet[count];
         int n = 0;
-        for (int i = count - 1; i >= 0; i--) if (!sets[i].isSample() && sets[i].isVisibleTo(username)) out[n++] = sets[i];
-        for (int i = 0; i < count; i++) if (sets[i].isSample()) out[n++] = sets[i];
-        StudySet[] exact = new StudySet[n];
-        for (int i = 0; i < n; i++) exact[i] = out[i];
+        for (int i = count - 1; i >= 0; i--) if (!sets[i].isSample() && sets[i].isVisibleTo(username)) own[n++] = sets[i];
+        StudySet[] out = new StudySet[count];
+        boolean[] placed = new boolean[n];
+        int k = 0;
+        for (int i = 0; i < n; i++) {
+            if (placed[i]) continue;
+            for (int pass = 0; pass < 2; pass++) { // pass 0: no focus, pass 1: focused
+                for (int j = n - 1; j >= 0; j--) {
+                    if (!placed[j] && own[j].getFocus().isEmpty() == (pass == 0) && sameFiles(own[i], own[j])) {
+                        out[k++] = own[j];
+                        placed[j] = true;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < count; i++) if (sets[i].isSample()) out[k++] = sets[i];
+        StudySet[] exact = new StudySet[k];
+        for (int i = 0; i < k; i++) exact[i] = out[i];
         return exact;
+    }
+
+    /** True if both sets were made from the same uploaded files (in any order). */
+    public boolean sameFiles(StudySet a, StudySet b) {
+        return a == b || sourceKey(a).equals(sourceKey(b));
+    }
+
+    /** SHA-256 of each saved source file, sorted and joined; worked out once per set, then cached on it. */
+    private static String sourceKey(StudySet s) {
+        if (s.getSourceKey() != null) return s.getSourceKey();
+        String[] names = s.getSourceFile().split(",");
+        String[] hashes = new String[names.length];
+        for (int i = 0; i < names.length; i++) {
+            try {
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(FileManager.readBytes(FileManager.sourcePath(names[i])));
+                hashes[i] = java.util.Base64.getEncoder().encodeToString(digest);
+            } catch (IOException | java.security.NoSuchAlgorithmException e) {
+                hashes[i] = "missing:" + s.getSetId() + ":" + i; // unreadable file: the set stands alone
+            }
+        }
+        for (int i = 1; i < hashes.length; i++) { // insertion sort, so the file order does not matter
+            String h = hashes[i];
+            int j = i - 1;
+            for (; j >= 0 && hashes[j].compareTo(h) > 0; j--) hashes[j + 1] = hashes[j];
+            hashes[j + 1] = h;
+        }
+        s.setSourceKey(String.join(",", hashes));
+        return s.getSourceKey();
     }
 
     public int getCount() { return count; }

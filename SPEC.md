@@ -270,7 +270,7 @@ IDs: `S` (study set) / `Q` (quiz) / `A` (attempt) + 4-digit counter (next ID = h
 | Panel | Contents | Backend calls |
 |---|---|---|
 | `LoginPanel` | username, password, Login, Register | `UserManager` |
-| `HomePanel` | list of study sets (own + samples, with quiz count), New Study Set, Open notes & quizzes, Delete, History, Logout | `StudySetManager.listFor` |
+| `HomePanel` | list of study sets (own + samples, with quiz count); sets made from the same files (same SHA-256 of each saved source, any order) are grouped, the no-focus notes first and the focused ones indented under them ("↳ focus: …"); New Study Set, Open notes & quizzes, Delete, History, Logout | `StudySetManager.listFor` |
 | `NewStudySetPanel` | step 1: file list (Add files / Remove selected / Clear all) or pasted text, Focus field, Make notes (shows "Generating…" + disables buttons) | `StudySetManager.createFrom*` via `SwingWorker` |
 | `NotesPanel` | notes; quiz list (newest first) with Make new quiz… (`QuizSettingsPanel` dialog: count, difficulty, type %), Start quiz, Past results; New notes with a focus… (same files, old notes kept); Export .txt | `StudySetManager.generateQuiz` / `notesWithFocus` via `SwingWorker`, `FileManager.exportNotes` |
 | `QuizPanel` | question i of N, radio buttons or text area, Prev/Next/Submit | `AttemptManager.submit` via `SwingWorker` |

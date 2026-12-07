@@ -17,6 +17,7 @@ public class StudySet {
     private String notes = "";
     private Quiz[] quizzes = new Quiz[4];
     private int quizCount = 0;
+    private String sourceKey; // fingerprint of the uploaded files, worked out by StudySetManager; not saved
 
     public StudySet(String setId, String owner, String title, String sourceType, String sourceFile,
                     String focus, String createdAt) {
@@ -38,6 +39,8 @@ public class StudySet {
     public String getCreatedAt() { return createdAt; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+    public String getSourceKey() { return sourceKey; }
+    public void setSourceKey(String key) { sourceKey = key; }
 
     // ---------- quizzes ----------
 
