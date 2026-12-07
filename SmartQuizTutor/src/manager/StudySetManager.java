@@ -33,6 +33,8 @@ public class StudySetManager {
     public static final int MAX_FILES = 5;
     /** Spare questions asked for, because the AI often drops or garbles a line or two. */
     static final int SPARE_QUESTIONS = 2;
+    /** AI calls per quiz at most: the first, then top-ups for whatever is still missing. */
+    static final int MAX_CALLS = 6;
 
     private static final String SETS_FILE = "studysets.txt";
     private static final String QUIZZES_FILE = "quizzes.txt";
@@ -182,23 +184,88 @@ public class StudySetManager {
         return s;
     }
 
+    /**
+     * New notes from the files already uploaded for a set, with another focus; the old set stays as it is.
+     * If the student already has notes from these files with this focus, those are returned instead.
+     */
+    public StudySet notesWithFocus(StudySet set, String owner, String focus)
+            throws NotesTooLongException, AIServiceException, InvalidAIResponseException, DataFileException {
+        String[] names = set.getSourceFile().split(",");
+        byte[][] sources = readSources(set, names);
+        String[] exts = extsOf(names);
+        String title = set.getTitle().replace(" (sample)", "").replace(" (my copy)", "");
+        return createNotes(owner, title, sources, exts, joinedText(sources, exts), focus);
+    }
+
     // ---------- step 2: quizzes ----------
 
     /**
      * A new quiz from the set's original lecture files, with the student's chosen settings.
      * Sample sets are shared by everyone, so a quiz on a sample goes into the student's own copy of it
      * (quiz.getSetId() tells which set it landed in).
-     * The AI is asked for a couple of spare questions, then exactly questionCount are kept;
-     * if it still falls short or is unreadable it gets one retry and the better result is kept.
+     * The AI (above all the PDF model) often writes fewer lines than asked, so after the first call it is asked
+     * again for just the missing questions of each type, up to MAX_CALLS calls; then exactly questionCount are kept.
      */
     public Quiz generateQuiz(StudySet set, String username, int questionCount, String difficulty, int[] mix)
             throws InvalidInputException, AIServiceException, NotesTooLongException,
                    InvalidAIResponseException, DataFileException {
         checkSettings(questionCount, difficulty, mix);
         String[] names = set.getSourceFile().split(",");
+        byte[][] sources = readSources(set, names);
+        String[] exts = extsOf(names);
+        String notesText = joinedText(sources, exts);
+        checkTextLength(notesText);
+        byte[][] pdfs = pdfsOnly(sources, exts);
+
+        int[] want = AIService.questionMix(questionCount, mix);
+        Quiz all = new Quiz(questionCount * 3);
+        InvalidAIResponseException lastError = null;
+        for (int call = 1; call <= MAX_CALLS; call++) {
+            int[] ask = new int[3];
+            boolean done = true;
+            for (int t = 0; t < 3; t++) {
+                int missing = Math.max(0, want[t] - countType(all, TYPES[t]));
+                if (missing > 0) done = false;
+                ask[t] = missing == 0 ? 0 : missing + SPARE_QUESTIONS; // top-ups often repeat earlier questions, so ask for spares again
+            }
+            if (done) break;
+            // Live test 8 Dec: asked again, the PDF model repeats its first questions word for word (any temperature,
+            // even when told which to avoid). So top-ups go to the text model with the set's notes summary.
+            boolean fromSummary = call > 1 && pdfs.length > 0 && !set.getNotes().isBlank();
+            String reply;
+            try {
+                reply = ai.generateQuiz(fromSummary ? set.getNotes() : notesText.isEmpty() ? null : notesText,
+                        fromSummary ? new byte[0][] : pdfs, ask, difficulty, set.getFocus(), questionTexts(all));
+            } catch (AIServiceException e) {
+                if (all.getCount() == 0) throw e;
+                break; // a top-up failed: keep the questions already written
+            }
+            try {
+                Quiz got = AIResponseParser.parseQuiz(reply, call == 1 ? AIResponseParser.MIN_QUESTIONS : 1);
+                for (int i = 0; i < got.getCount() && !all.isFull(); i++) {
+                    if (!hasQuestion(all, got.get(i).getText())) all.add(got.get(i));
+                }
+            } catch (InvalidAIResponseException e) {
+                lastError = e;
+            }
+        }
+        if (all.getCount() == 0) throw lastError;
+        Quiz quiz = pick(all, questionCount, mix);
+
+        StudySet target = set;
+        if (set.isSample()) { // reuse the student's copy of this sample if there is one
+            StudySet own = findSameSource(username, sources, set.getFocus());
+            target = own != null && !own.isSample() ? own : copyOfSample(set, username, sources, exts);
+        }
+        quiz.setInfo(nextQuizId(), target.getSetId(), difficulty, mix, now());
+        target.addQuiz(quiz);
+        save(target);
+        return quiz;
+    }
+
+    /** The saved copies of a set's uploaded files, in upload order. */
+    private static byte[][] readSources(StudySet set, String[] names) throws DataFileException {
         byte[][] sources = new byte[names.length][];
-        String[] exts = new String[names.length];
-        StringBuilder text = new StringBuilder();
         for (int i = 0; i < names.length; i++) {
             Path source = FileManager.sourcePath(names[i]);
             if (!Files.isRegularFile(source)) throw new DataFileException("The original notes for \"" + set.getTitle() + "\" are missing.");
@@ -207,32 +274,41 @@ public class StudySetManager {
             } catch (IOException e) {
                 throw new DataFileException("Could not read the original notes: " + e.getMessage());
             }
-            exts[i] = names[i].endsWith(".pdf") ? ".pdf" : ".txt";
+        }
+        return sources;
+    }
+
+    private static String[] extsOf(String[] names) {
+        String[] exts = new String[names.length];
+        for (int i = 0; i < names.length; i++) exts[i] = names[i].endsWith(".pdf") ? ".pdf" : ".txt";
+        return exts;
+    }
+
+    /** All .txt sources as one text (PDFs go to the AI as files). */
+    private static String joinedText(byte[][] sources, String[] exts) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < sources.length; i++) {
             if (exts[i].equals(".txt")) text.append(new String(sources[i], StandardCharsets.UTF_8)).append("\n\n");
         }
-        String notesText = text.toString().trim();
-        checkTextLength(notesText);
-        byte[][] pdfs = pdfsOnly(sources, exts);
+        return text.toString().trim();
+    }
 
-        Quiz quiz = null;
-        InvalidAIResponseException lastError = null;
-        for (int attempt = 1; attempt <= 2 && (quiz == null || quiz.getCount() < questionCount); attempt++) {
-            String reply = ai.generateQuiz(notesText.isEmpty() ? null : notesText, pdfs,
-                    questionCount + SPARE_QUESTIONS, difficulty, set.getFocus(), mix);
-            try {
-                Quiz q = pick(AIResponseParser.parseQuiz(reply), questionCount, mix);
-                if (quiz == null || q.getCount() > quiz.getCount()) quiz = q;
-            } catch (InvalidAIResponseException e) {
-                lastError = e;
-            }
-        }
-        if (quiz == null) throw lastError;
+    private static int countType(Quiz quiz, String type) {
+        int n = 0;
+        for (int i = 0; i < quiz.getCount(); i++) if (quiz.get(i).getType().equals(type)) n++;
+        return n;
+    }
 
-        StudySet target = set.isSample() ? copyOfSample(set, username, sources, exts) : set;
-        quiz.setInfo(nextQuizId(), target.getSetId(), difficulty, mix, now());
-        target.addQuiz(quiz);
-        save(target);
-        return quiz;
+    private static boolean hasQuestion(Quiz quiz, String text) {
+        for (int i = 0; i < quiz.getCount(); i++) if (quiz.get(i).getText().equalsIgnoreCase(text.trim())) return true;
+        return false;
+    }
+
+    /** One question per line, so a top-up call can be told what not to repeat. */
+    private static String questionTexts(Quiz quiz) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < quiz.getCount(); i++) sb.append("- ").append(quiz.get(i).getText()).append('\n');
+        return sb.toString();
     }
 
     /** The student's own copy of a sample set: same notes and source files, no quizzes yet. */

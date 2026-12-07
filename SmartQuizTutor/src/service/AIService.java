@@ -30,20 +30,24 @@ public class AIService {
 
     /** notesText (may be null) plus any number of PDFs (may be empty). Returns the raw reply for AIResponseParser.parseNotes. */
     public String generateNotes(String notesText, byte[][] pdfs, String focus) throws AIServiceException, NotesTooLongException {
-        return ask(notesPrompt(focus), notesText, pdfs);
+        return ask(notesPrompt(focus), notesText, pdfs, 0.3);
     }
 
-    /** Same sources as generateNotes. Returns the raw reply for AIResponseParser.parseQuiz. */
-    public String generateQuiz(String notesText, byte[][] pdfs, int questionCount, String difficulty, String focus,
-                               int[] mixPercent) throws AIServiceException, NotesTooLongException {
-        return ask(quizPrompt(questionCount, difficulty, focus, mixPercent), notesText, pdfs);
+    /**
+     * Same sources as generateNotes. counts = {MCQ, TF, SA} lines wanted; avoid = questions already written
+     * (empty for the first call). Returns the raw reply for AIResponseParser.parseQuiz.
+     */
+    public String generateQuiz(String notesText, byte[][] pdfs, int[] counts, String difficulty, String focus,
+                               String avoid) throws AIServiceException, NotesTooLongException {
+        return ask(quizPrompt(counts, difficulty, focus, avoid), notesText, pdfs,
+                avoid == null || avoid.isBlank() ? 0.3 : 0.9); // top-ups: more variety, so they stop repeating questions
     }
 
-    private String ask(String system, String notesText, byte[][] pdfs) throws AIServiceException, NotesTooLongException {
+    private String ask(String system, String notesText, byte[][] pdfs, double temperature) throws AIServiceException, NotesTooLongException {
         if (pdfs == null || pdfs.length == 0) {
-            return send(config.get("TEXT_MODEL", "ilmu-mini-v3.3"), system, jsonString(notesText));
+            return send(config.get("TEXT_MODEL", "ilmu-mini-v3.3"), system, jsonString(notesText), temperature);
         }
-        return send(config.get("VISION_MODEL", "ilmu-vision-v1.3"), system, pdfContent(notesText, pdfs));
+        return send(config.get("VISION_MODEL", "ilmu-vision-v1.3"), system, pdfContent(notesText, pdfs), temperature);
     }
 
     /** JSON content array: one text part, then one part per PDF (as a data URI). */
@@ -74,11 +78,14 @@ public class AIService {
                 + "<bullet points starting with \"- \", grouped under \"## Topic\" headings>";
     }
 
-    static String quizPrompt(int n, String difficulty, String focus, int[] mixPercent) {
-        int[] mix = questionMix(n, mixPercent);
+    public static String quizPrompt(int[] mix, String difficulty, String focus, String avoid) {
+        int n = mix[0] + mix[1] + mix[2];
         String[] names = {"MCQ", "TF", "SA"};
         String skip = "";
         for (int t = 0; t < 3; t++) if (mix[t] == 0) skip += " Do NOT write any " + names[t] + " lines.";
+        if (avoid != null && !avoid.isBlank()) {
+            skip += "\nThese questions already exist; write DIFFERENT ones (no repeats):\n" + avoid.trim();
+        }
         return "You are a university examiner. Using ONLY the lecture notes provided" + focusPart(focus) + ",\n"
                 + "write an exam-style quiz at " + difficulty.toLowerCase() + " difficulty, spread across all the topics.\n\n"
                 + "Reply in EXACTLY this format, nothing else:\n"
@@ -90,7 +97,8 @@ public class AIService {
                 + "SA|question|model answer in 1-3 sentences\n\n"
                 + "Rules: put EVERY question on its OWN line. MCQ lines have exactly 7 fields, TF lines exactly 3, SA lines exactly 3.\n"
                 + "A TF line ends with ONE word, TRUE or FALSE. Make sure every answer key is correct.\n"
-                + "Example lines:\n"
+                + "A long answer stays on ONE line (no line breaks inside a question).\n"
+                + "Example lines (they only show the format; never use these questions, take every question from the notes):\n"
                 + "MCQ|Which keyword creates an object?|new|class|void|this|A\n"
                 + "TF|Java array indexes start at 1.|FALSE\n"
                 + "SA|Why is a base case needed in recursion?|It stops the recursive calls; without it the method never ends.";
@@ -136,7 +144,7 @@ public class AIService {
                .append("Student answer: ").append(q.describeAnswer(q.getStudentAnswer())).append("\n\n");
         }
         try {
-            return send(config.get("TEXT_MODEL", "ilmu-mini-v3.3"), MARKING_PROMPT, jsonString(msg.toString()));
+            return send(config.get("TEXT_MODEL", "ilmu-mini-v3.3"), MARKING_PROMPT, jsonString(msg.toString()), 0.3);
         } catch (NotesTooLongException e) {
             throw new AIServiceException(e.getMessage());
         }
@@ -145,13 +153,13 @@ public class AIService {
     // ---------- HTTP ----------
 
     /** userContentJson is already JSON: a quoted string or a content-parts array. */
-    private String send(String model, String systemPrompt, String userContentJson)
+    private String send(String model, String systemPrompt, String userContentJson, double temperature)
             throws AIServiceException, NotesTooLongException {
         String key = config.get("API_KEY", "");
         if (key.isEmpty() || key.startsWith("PUT_")) {
             throw new AIServiceException("No AI API key. Put API_KEY=your-key in config.txt next to the app.");
         }
-        String body = "{\"model\":" + jsonString(model) + ",\"temperature\":0.3,\"messages\":["
+        String body = "{\"model\":" + jsonString(model) + ",\"temperature\":" + temperature + ",\"messages\":["
                 + "{\"role\":\"system\",\"content\":" + jsonString(systemPrompt) + "},"
                 + "{\"role\":\"user\",\"content\":" + userContentJson + "}]}";
         HttpRequest request;

@@ -45,9 +45,10 @@ No admin role in this version.
 
 ### F3. Notes and step 2 – make quizzes
 - One-page bullet-point summary grouped by topic. Shown in the app; **Export to .txt** button.
+- **New notes with a focus…**: type a topic (e.g. "Hamming code") to make another set of notes from the same uploaded files, without uploading again. The old notes and their quizzes are kept; Home shows the focus next to the title.
 - Beside the notes: the list of **quizzes made from these notes** (newest first) and **Make new quiz…**.
 - Make new quiz asks, every time: **number of questions (5 / 10 / 15)**, **difficulty (Easy / Medium / Hard)** and **question types in %** (MCQ / True-False / Short Answer, steps of 10, must add up to 100; starts from the last quiz's settings, default 50/20/30). A type set to 0% is never used. The dialog shows the resulting counts, e.g. "= 5 MCQ, 2 True/False, 3 Short answer".
-- One AI call per quiz, reading the original lecture files (not the summary), so questions can go beyond the summary.
+- The AI reads the original lecture files (not the summary), so questions can go beyond the summary. If it writes fewer questions than chosen, the app asks again for just the missing ones, so the quiz has exactly the number chosen.
 - Sample notes are shared by everyone: a quiz made on a sample is saved in the student's own copy of it.
 
 ### F4. Take quiz

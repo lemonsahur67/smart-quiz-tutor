@@ -39,10 +39,15 @@ public final class AIResponseParser {
 
     /** Bad question lines are skipped; fewer than MIN_QUESTIONS good ones is an error. */
     public static Quiz parseQuiz(String reply) throws InvalidAIResponseException {
+        return parseQuiz(reply, MIN_QUESTIONS);
+    }
+
+    /** As above with a custom minimum (a top-up call may rightly return only one or two questions). */
+    public static Quiz parseQuiz(String reply, int min) throws InvalidAIResponseException {
         int[] q = find(reply, "QUIZ");
         if (q == null) throw new InvalidAIResponseException("The AI reply has no quiz section. Please try again.");
-        Quiz quiz = new Quiz(Quiz.MAX_QUESTIONS + 5); // room for the spare questions the AI is asked for
-        for (String raw : reply.substring(q[1]).split("\n")) {
+        Quiz quiz = new Quiz(Quiz.MAX_QUESTIONS + 10); // room for the spare questions the AI is asked for
+        for (String raw : joinBrokenLines(reply.substring(q[1]))) {
           // The AI sometimes puts two questions on one line ("SA|q|a|SA|q2|a2"): split before each type tag.
           for (String piece : raw.split("\\|(?=\\s*(?:MCQ|TF|SA)\\s*\\|)")) {
             String t = piece.trim().replaceAll("[|\\s]+$", ""); // drop trailing empty fields
@@ -56,11 +61,32 @@ public final class AIResponseParser {
             }
           }
         }
-        if (quiz.getCount() < MIN_QUESTIONS) {
+        if (quiz.getCount() < min) {
             throw new InvalidAIResponseException("The AI produced only " + quiz.getCount()
                     + " usable question(s). Please try again or give clearer notes.");
         }
         return quiz;
+    }
+
+    /**
+     * The AI sometimes breaks a long answer over two lines; a plain-text line (no "|" at all) is glued back
+     * onto the SA line before it.
+     */
+    private static String[] joinBrokenLines(String text) {
+        String[] lines = text.split("\n");
+        String[] out = new String[lines.length];
+        int n = 0;
+        for (String line : lines) {
+            String t = line.trim();
+            // only SA answers are free text; glued onto MCQ/TF it would spoil the answer letter
+            boolean continuation = n > 0 && out[n - 1].trim().toUpperCase().startsWith("SA") && !t.isEmpty() && !t.contains("|")
+                    && !t.startsWith("```") && !t.startsWith("=");
+            if (continuation) out[n - 1] += " " + t;
+            else out[n++] = line;
+        }
+        String[] exact = new String[n];
+        for (int i = 0; i < n; i++) exact[i] = out[i];
+        return exact;
     }
 
     /**

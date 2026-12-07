@@ -214,6 +214,33 @@ public class SelfTest {
                 "uploading the same notes again opens the existing set (no AI call)");
         expect(AIServiceException.class, "no API key (quiz)", () -> sets.generateQuiz(set, "user1", 5, "EASY", Quiz.DEFAULT_MIX));
 
+        // 8c. new notes with a focus from the same saved files: same focus opens the set, a new focus reaches the AI
+        check(sets.notesWithFocus(set, "user1", "") == set, "notes with the same focus open the existing set");
+        expect(AIServiceException.class, "notes with a new focus reach the AI", () -> sets.notesWithFocus(set, "user1", "Loops"));
+
+        // 8d. the AI writes too few questions (live: 11 of 17 from PDFs) -> top-up call asks only for what is missing
+        String[] script = {"===QUIZ===\nMCQ|m1|a|b|c|d|A\nMCQ|m2|a|b|c|d|A\nMCQ|m3|a|b|c|d|A\n",
+                           "===QUIZ===\nTF|t1|TRUE\nSA|s1|long answer\nthat continues\n"};
+        int[] calls = {0};
+        String[] lastAsk = {""};
+        AIService fake = new AIService(new Config()) {
+            @Override
+            public String generateQuiz(String text, byte[][] pdfs, int[] counts, String d, String f, String avoid) {
+                lastAsk[0] = counts[0] + "/" + counts[1] + "/" + counts[2] + (avoid.contains("m1") ? " avoid" : "");
+                return script[Math.min(calls[0]++, 1)];
+            }
+        };
+        StudySetManager topUp = new StudySetManager(fake);
+        topUp.load();
+        Quiz full = topUp.generateQuiz(topUp.findById(set.getSetId()), "user1", 5, "EASY", Quiz.DEFAULT_MIX);
+        check(full.getCount() == 5 && calls[0] == 2, "top-up call fills a short quiz to exactly 5");
+        check(lastAsk[0].equals("0/3/3 avoid"), "top-up asks only for the missing types and lists questions to avoid");
+        check(full.get(4).correctAnswerText().equals("long answer that continues"), "answer broken over two lines is joined");
+        check(AIResponseParser.parseQuiz("===QUIZ===\nTF|t|TRUE\n", 1).getCount() == 1, "a top-up may return one question");
+        String prompt = AIService.quizPrompt(new int[] {0, 2, 2}, "EASY", "", "- m1\n");
+        check(prompt.contains("Do NOT write any MCQ") && prompt.contains("DIFFERENT") && prompt.contains("exactly 4 lines"),
+                "quiz prompt: per-type counts and questions to avoid");
+
         // 9. attempts: unanswered, fallback marking, save/reload
         AttemptManager attempts = new AttemptManager(noKeyAi);
         expect(UnansweredQuestionException.class, "unanswered questions", () -> attempts.submit("user1", back, back.getQuiz(0).copyBlank()));

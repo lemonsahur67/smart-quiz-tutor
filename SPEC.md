@@ -106,7 +106,7 @@ void remove(int index) {                        // shift left
 | Manager | Responsibilities |
 |---|---|
 | `UserManager` | `register(u, p)`, `login(u, p)`; validation rules R1–R3 |
-| `StudySetManager` | Step 1 `createFromFiles(owner, files, focus)` / `createFromText(...)` → notes only; step 2 `generateQuiz(set, user, count, difficulty, mix)` → adds a quiz (on a sample: into the user's own copy); `findById`, `findQuiz`, `listFor(username)` (own + samples), `delete` |
+| `StudySetManager` | Step 1 `createFromFiles(owner, files, focus)` / `createFromText(...)` → notes only; step 2 `generateQuiz(set, user, count, difficulty, mix)` → adds a quiz (on a sample: into the user's own copy, reused for later quizzes); `notesWithFocus(set, user, focus)` → new set from the same saved files with another focus (old set kept); `findById`, `findQuiz`, `listFor(username)` (own + samples), `delete` |
 | `AttemptManager` | `submit(quiz)` → AI marking or fallback, `markPending(attemptId)`, `listFor(username)` |
 
 ### 3.5 Services
@@ -178,7 +178,7 @@ Mix: `MCQ = round(N*0.5)`, `TF = round(N*0.2)`, `SA = N - MCQ - TF` → 5→3/1/
 
 **Parser rules:** split at `===NOTES===` / `===QUIZ===` (missing → exception). Each quiz line: split on `|`, check field count and values (letter A–D, TRUE/FALSE). Bad line → skip. Fewer than 3 valid questions or empty notes → `InvalidAIResponseException`.
 Markers are matched leniently (`={2,}\s*WORD\s*={2,}`, any case, line breaks allowed). Two questions merged on one line (`SA|q|a|SA|q2|a2`) are split before each type tag.
-**Retry (found in live testing 8 Dec):** if the quiz is unreadable or shorter than requested, the AI is asked once more and the result with more questions is kept. Fewer than requested is accepted (the AI usually returns 80–100%).
+**Top-up (found in live testing 8 Dec):** the PDF model writes only ~65–85% of the lines asked for (11 of 17, 17 of 25) and sometimes breaks an SA answer over two lines. So the first call asks for the per-type counts + 2 spare; while any type is still short, another call asks for just the missing counts (+2) and lists the questions already written ("write DIFFERENT ones"); duplicates are dropped; at most 6 calls (`StudySetManager.MAX_CALLS`); top-ups use temperature 0.9 (first call 0.3). Asked again, the PDF model repeats its first questions word for word (any temperature, avoid list ignored), so for a PDF set the top-ups go to the **text model with the set's notes summary** (which already follows the focus). Live check: 12/12 runs of 15 questions on four PDF sets came out at exactly 15 (before: 10–14). A plain-text line right after an SA line is joined onto it. A failed top-up keeps the questions already written. Then `pick` keeps exactly N.
 
 ### 4.4 Call 2 — mark attempt
 
@@ -272,7 +272,7 @@ IDs: `S` (study set) / `Q` (quiz) / `A` (attempt) + 4-digit counter (next ID = h
 | `LoginPanel` | username, password, Login, Register | `UserManager` |
 | `HomePanel` | list of study sets (own + samples, with quiz count), New Study Set, Open notes & quizzes, Delete, History, Logout | `StudySetManager.listFor` |
 | `NewStudySetPanel` | step 1: file list (Add files / Remove selected / Clear all) or pasted text, Focus field, Make notes (shows "Generating…" + disables buttons) | `StudySetManager.createFrom*` via `SwingWorker` |
-| `NotesPanel` | notes; quiz list (newest first) with Make new quiz… (`QuizSettingsPanel` dialog: count, difficulty, type %), Start quiz, Past results; Export .txt | `StudySetManager.generateQuiz` via `SwingWorker`, `FileManager.exportNotes` |
+| `NotesPanel` | notes; quiz list (newest first) with Make new quiz… (`QuizSettingsPanel` dialog: count, difficulty, type %), Start quiz, Past results; New notes with a focus… (same files, old notes kept); Export .txt | `StudySetManager.generateQuiz` / `notesWithFocus` via `SwingWorker`, `FileManager.exportNotes` |
 | `QuizPanel` | question i of N, radio buttons or text area, Prev/Next/Submit | `AttemptManager.submit` via `SwingWorker` |
 | `ResultPanel` | score, per-question ✔/✘ + correct answer + feedback, summary, AI disclaimer; Retry same, Back to notes and quizzes, Mark now (if pending), Home | `AttemptManager` |
 | `HistoryPanel` | table of attempts (date, set, quiz, score, status); open → `ResultPanel` read-only | `AttemptManager.listFor` |

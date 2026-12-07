@@ -148,6 +148,10 @@ public class MainFrame extends JFrame {
     }
 
     void startQuiz(StudySet set, Quiz quiz) {
+        if (quiz.getCount() == 0) { // e.g. an old quiz whose question lines were lost
+            showInfo("This quiz has no questions. Use \"Make new quiz\" instead.");
+            return;
+        }
         quizPanel.start(set, quiz);
         cards.show(root, QUIZ);
     }

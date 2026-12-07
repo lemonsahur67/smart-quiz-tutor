@@ -99,7 +99,8 @@ public class StudySet {
     /** Text shown in the Home list. */
     @Override
     public String toString() {
-        return (isSample() ? "[Sample] " : "") + title + "  —  " + quizCount + " quiz" + (quizCount == 1 ? "" : "zes")
+        return (isSample() ? "[Sample] " : "") + title + (focus.isEmpty() ? "" : "  [focus: " + focus + "]")
+                + "  —  " + quizCount + " quiz" + (quizCount == 1 ? "" : "zes")
                 + "  (" + createdAt.replace('T', ' ') + ")";
     }
 }

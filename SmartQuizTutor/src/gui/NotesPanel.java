@@ -55,14 +55,17 @@ class NotesPanel extends JPanel {
         quizPanel.setPreferredSize(new java.awt.Dimension(400, 0));
         add(quizPanel, BorderLayout.EAST);
 
+        JButton refocus = new JButton("New notes with a focus…");
         JButton export = new JButton("Export notes to .txt");
         JButton home = new JButton("Home");
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        buttons.add(refocus);
         buttons.add(export);
         buttons.add(home);
         add(buttons, BorderLayout.SOUTH);
 
         make.addActionListener(e -> makeQuiz());
+        refocus.addActionListener(e -> notesWithFocus());
         start.addActionListener(e -> { if (selectedQuiz() != null) frame.startQuiz(set, selectedQuiz()); });
         results.addActionListener(e -> frame.showHistory());
         quizList.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -121,6 +124,30 @@ class NotesPanel extends JPanel {
                     if (target != from) {
                         frame.showInfo("Sample notes are shared by everyone, so your quiz was saved in your own copy: \""
                                 + target.getTitle() + "\".");
+                    }
+                });
+    }
+
+    /** New notes from the same uploaded files with another focus; these notes and their quizzes are kept. */
+    private void notesWithFocus() {
+        String focus = JOptionPane.showInputDialog(this,
+                "Make new notes from the same files, focusing on (e.g. \"Chapter 3 - Recursion\"):\n"
+                        + "These notes and their quizzes are kept.",
+                "New notes with a focus", JOptionPane.PLAIN_MESSAGE);
+        if (focus == null) return; // cancelled
+        if (focus.isBlank()) {
+            frame.showInfo("Please type a topic to focus on.");
+            return;
+        }
+        StudySet from = set;
+        String user = frame.getCurrentUser().getUsername();
+        int before = frame.sets.getCount();
+        frame.runAsync("Writing notes focused on \"" + focus.trim() + "\"… (this can take up to a minute)",
+                () -> frame.sets.notesWithFocus(from, user, focus),
+                made -> {
+                    show(made);
+                    if (frame.sets.getCount() == before) {
+                        frame.showInfo("You already have notes from these files with this focus, so they were opened.");
                     }
                 });
     }
