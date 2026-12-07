@@ -67,7 +67,7 @@ public class AttemptManager {
         } catch (AIServiceException | InvalidAIResponseException e) {
             summary = fallbackMark(answered, e.getMessage());
         }
-        Attempt a = Attempt.fromQuiz(nextId(), set.getSetId(), username,
+        Attempt a = Attempt.fromQuiz(nextId(), answered.getQuizId(), username,
                 LocalDateTime.now().withNano(0).toString(), answered, summary);
         add(a);
         save();
@@ -75,9 +75,9 @@ public class AttemptManager {
     }
 
     /** "Mark now" for a PENDING attempt once the AI is reachable again. */
-    public void markPending(Attempt attempt, StudySet set)
+    public void markPending(Attempt attempt, StudySet set, Quiz original)
             throws AIServiceException, InvalidAIResponseException, DataFileException {
-        Quiz quiz = set.getQuiz().copyBlank();
+        Quiz quiz = original.copyBlank();
         attempt.applyTo(quiz);
         String summary = markWithRetry(set, quiz);
         attempt.updateFrom(quiz, summary);
@@ -118,6 +118,17 @@ public class AttemptManager {
     }
 
     public int getCount() { return count; }
+
+    /** Removes every attempt at any quiz of a deleted study set. Returns how many were removed. */
+    public int deleteForSet(StudySet set) throws DataFileException {
+        int kept = 0;
+        for (int i = 0; i < count; i++) if (set.findQuiz(attempts[i].getQuizId()) == null) attempts[kept++] = attempts[i];
+        int removed = count - kept;
+        for (int i = kept; i < count; i++) attempts[i] = null;
+        count = kept;
+        if (removed > 0) save();
+        return removed;
+    }
 
     private Attempt findById(String id) {
         for (int i = 0; i < count; i++) if (attempts[i].getAttemptId().equals(id)) return attempts[i];

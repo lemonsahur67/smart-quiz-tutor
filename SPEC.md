@@ -61,7 +61,7 @@ abstract class Question {
     abstract boolean canAutoMark();     // MCQ/TF true, SA false
     abstract int autoMark();            // Java fallback marking
     abstract String correctAnswerText();// shown on results screen
-    String toFileLine(String setId);    // shared; uses abstract answerFields()
+    String toFileLine(String quizId);    // shared; uses abstract answerFields()
     abstract Question copyBlank();      // for "Retry same quiz"
 }
 ```
@@ -78,9 +78,9 @@ GUI also uses polymorphism: `QuizPanel` asks `getType()` to show radio buttons (
 
 | Class | Storage | Notes |
 |---|---|---|
-| `Quiz` | `Question[] questions` (size 15), `int count` | `add(Question)`, `get(i)`, `getTotalMarks()`, `isFullyMarked()` |
-| `StudySet` | fields only | `setId`, `owner` (`*` = sample, visible to all), `title`, `sourceType` (`PDF`/`TEXT`), `sourceFile`, `focus`, `difficulty`, `createdAt`, `String notes`, `Quiz quiz` |
-| `Attempt` | `String[] answers`, `int[] marks`, `String[] feedback` (size = quiz count) | `attemptId`, `setId`, `username`, `date`, `status` (`MARKED`/`PENDING`), `score`, `total`, `summary` |
+| `Quiz` | `Question[] questions` (size 15), `int count` | `quizId`, `setId`, `difficulty`, `mix` (MCQ/TF/SA %), `createdAt`; `add(Question)`, `get(i)`, `getTotalMarks()`, `isFullyMarked()`, `copyBlank()` keeps the settings |
+| `StudySet` | `Quiz[] quizzes` + `quizCount` (grows) | `setId`, `owner` (`*` = sample, visible to all), `title`, `sourceType` (`PDF`/`TEXT`), `sourceFile`, `focus`, `createdAt`, `String notes`; `addQuiz`, `findQuiz`, `quizzesNewestFirst` |
+| `Attempt` | `String[] answers`, `int[] marks`, `String[] feedback` (size = quiz count) | `attemptId`, `quizId`, `username`, `date`, `status` (`MARKED`/`PENDING`), `score`, `total`, `summary` |
 
 ### 3.4 Managers — every one uses the same array pattern
 
@@ -106,7 +106,7 @@ void remove(int index) {                        // shift left
 | Manager | Responsibilities |
 |---|---|
 | `UserManager` | `register(u, p)`, `login(u, p)`; validation rules R1–R3 |
-| `StudySetManager` | `createFromPdf(...)`, `createFromText(...)`, `regenerate(setId)`, `findById`, `listFor(username)` (own + samples) |
+| `StudySetManager` | Step 1 `createFromFiles(owner, files, focus)` / `createFromText(...)` → notes only; step 2 `generateQuiz(set, user, count, difficulty, mix)` → adds a quiz (on a sample: into the user's own copy); `findById`, `findQuiz`, `listFor(username)` (own + samples), `delete` |
 | `AttemptManager` | `submit(quiz)` → AI marking or fallback, `markPending(attemptId)`, `listFor(username)` |
 
 ### 3.5 Services
@@ -116,7 +116,7 @@ void remove(int index) {                        // shift left
 | `Config` | Reads `config.txt` (`KEY=VALUE` lines). Missing key → `AIServiceException`. |
 | `PasswordUtil` | `newSalt()` (16 bytes `SecureRandom`, Base64), `hash(password, salt)` (SHA-256 → Base64). |
 | `FileManager` | Load/save every file in §6. `escape()` / `unescape()` for text fields. Copies source files into `data/sources/`. `exportNotes(StudySet, File)`. |
-| `AIService` | Builds request JSON by hand, sends with `HttpClient` (timeout 100 s), extracts `choices[0].message.content`. Methods: `generateStudySet(...)`, `markAttempt(...)`. |
+| `AIService` | Builds request JSON by hand, sends with `HttpClient` (timeout 100 s), extracts `choices[0].message.content`. Methods: `generateNotes(...)`, `generateQuiz(...)` (both send the original lecture files), `markAttempt(...)`. |
 | `AIResponseParser` | Turns AI text into `notes + Quiz` and into marks/feedback (§4). Throws `InvalidAIResponseException`. |
 
 ---
@@ -154,7 +154,9 @@ JSON strings are escaped by one helper (`\` `"` newline, tab, control chars). Th
 HTTP errors → `AIServiceException` with a friendly message:
 `401` bad key · `402` no credit · `413` PDF over 30 pages (→ `NotesTooLongException`) · `429` rate limit / quota · `503` or timeout → "AI took too long, try fewer pages".
 
-### 4.3 Call 1 — generate study set
+### 4.3 Calls 1a / 1b — generate notes, then each quiz
+
+The prompt below was the original single call. It is now two calls on the same uploaded files: **1a** asks only for `===NOTES===` + the bullet notes (New study set); **1b** asks only for `===QUIZ===` + the question lines, with `{N}`, `{DIFFICULTY}` and the mix chosen in the Make new quiz dialog (`AIService.generateNotes` / `generateQuiz`). A type at 0% gets "Do NOT write any … lines".
 
 **System prompt (fill `{N}`, `{MCQ}`, `{TF}`, `{SA}`, `{DIFFICULTY}`, `{FOCUS}`):**
 ```
@@ -213,7 +215,7 @@ All extend `QuizAppException extends Exception`. GUI catches `QuizAppException` 
 | 2 | `DuplicateUserException` | username taken | `UserManager.register` → `LoginPanel` |
 | 3 | `InvalidInputException` | username/password format, nothing selected | managers → panels |
 | 4 | `EmptyNotesException` | no file chosen / empty text | `StudySetManager` → `NewStudySetPanel` |
-| 5 | `NotesTooLongException` | text > 50,000 chars, PDF > 18 MB, or API 413 (> 30 pages) | `StudySetManager` / `AIService` → `NewStudySetPanel` |
+| 5 | `NotesTooLongException` | text > 50,000 chars, PDFs > 18 MB in total, or API 413 (> 30 pages) | `StudySetManager` / `AIService` → `NewStudySetPanel` |
 | 6 | `UnsupportedFileException` | file not `.pdf` or `.txt` | `StudySetManager` → `NewStudySetPanel` |
 | 7 | `UnansweredQuestionException` | submit with blank answers | `QuizPanel` (before submit) |
 | 8 | `AIServiceException` | no key, network error, timeout, HTTP error | `AIService` → panels (triggers fallback when marking) |
@@ -229,14 +231,17 @@ Text fields are escaped: `\` → `\\`, `|` → `\p`, newline → `\n`.
 | File | Format | Example |
 |---|---|---|
 | `users.txt` | `username\|salt\|hash\|createdAt` | `ali_01\|q9X...==\|7fA...=\|2026-12-07T10:15` |
-| `studysets.txt` | `setId\|owner\|title\|sourceType\|sourceFile\|focus\|difficulty\|createdAt` | `S0003\|ali_01\|Recursion\|PDF\|S0003.pdf\|Chapter 3\|MEDIUM\|2026-12-07T10:20` |
-| `notes/<setId>.txt` | raw notes text | `## Recursion` / `- A method that calls itself...` |
-| `questions.txt` | `setId\|no\|TYPE\|text\|fields...` | `S0003\|1\|MCQ\|What stops recursion?\|Loop\|Base case\|Return type\|Stack\|B` |
-| `attempts.txt` | `attemptId\|setId\|username\|date\|status\|score\|total\|summary` | `A0012\|S0003\|ali_01\|2026-12-07T10:31\|MARKED\|7\|12\|Revise base cases.` |
-| `answers.txt` | `attemptId\|no\|studentAnswer\|marks\|feedback` | `A0012\|1\|B\|1\|Correct.` |
-| `sources/<setId>.pdf\|.txt` | copy of uploaded notes | used by "New questions from same notes" |
+| `studysets.txt` | `setId\|owner\|title\|sourceType\|sourceFile\|focus\|createdAt` | `S0003\|ali_01\|Recursion\|PDF\|S0003.pdf\|Chapter 3\|2026-12-07T10:20` |
+| `quizzes.txt` | `quizId\|setId\|difficulty\|mix\|createdAt` (mix = MCQ/TF/SA %) | `Q0007\|S0003\|HARD\|0/50/50\|2026-12-08T11:02` |
 
-IDs: `S` / `A` + 4-digit counter (next ID = highest loaded + 1).
+Older files (one quiz per set) had `…\|focus\|difficulty\|createdAt[\|mix]` in `studysets.txt`; such a line loads as a set with one quiz whose `quizId` is the `setId`, so the old `questions.txt` and `attempts.txt` lines still match. The next save writes the new format.
+| `notes/<setId>.txt` | raw notes text | `## Recursion` / `- A method that calls itself...` |
+| `questions.txt` | `quizId\|no\|TYPE\|text\|fields...` | `Q0007\|1\|MCQ\|What stops recursion?\|Loop\|Base case\|Return type\|Stack\|B` |
+| `attempts.txt` | `attemptId\|quizId\|username\|date\|status\|score\|total\|summary` | `A0012\|Q0007\|ali_01\|2026-12-07T10:31\|MARKED\|7\|12\|Revise base cases.` |
+| `answers.txt` | `attemptId\|no\|studentAnswer\|marks\|feedback` | `A0012\|1\|B\|1\|Correct.` |
+| `sources/<setId>[-n].pdf\|.txt` | copy of each uploaded file; `sourceFile` lists them comma-separated (`S0003.pdf,S0003-2.txt`) | sent again by every "Make new quiz" |
+
+IDs: `S` (study set) / `Q` (quiz) / `A` (attempt) + 4-digit counter (next ID = highest loaded + 1).
 **Save strategy:** rewrite the whole file after each change (simple, small files). **Load:** on startup, all managers load from files; bad lines → `DataFileException` logged and skipped.
 **Samples:** shipped in `data/` with `owner = *`.
 
@@ -248,8 +253,10 @@ IDs: `S` / `A` + 4-digit counter (next ID = highest loaded + 1).
 |---|---|
 | R1 | Username: 3–20 chars, letters/digits/underscore, unique (case-insensitive). |
 | R2 | Password: ≥ 6 chars. Stored only as salted SHA-256. |
-| R4 | Source: `.pdf` ≤ 18 MB (Base64 must fit ILMU's 25 MB request limit) (≤ 30 pages, enforced by API) or text 1–50,000 chars. |
-| R5 | Questions per quiz: 5, 10 or 15; mix per §4.3. |
+| R4 | Source: 1–5 `.pdf`/`.txt` files per set. PDFs ≤ 18 MB in total (Base64 must fit ILMU's 25 MB request limit; ~30 pages, enforced by API); text (pasted or all `.txt` files joined) 1–50,000 chars. PDFs go first in the request and the text after them (text placed first made the AI ignore the PDFs). |
+| R5 | Chosen per quiz in the Make new quiz dialog: 5, 10 or 15 questions, EASY/MEDIUM/HARD, and the type mix: MCQ/TF/SA percentages in steps of 10 that add up to 100 (else `InvalidInputException`); counts = whole shares, leftovers to the largest fractions, never to a 0% type (`AIService.questionMix`). |
+| R5b | Same files (byte-equal saved copies, any order) + same focus as an existing set the user can see → that set is opened instead of making new notes, no AI call (`StudySetManager.findSameSource`). |
+| R5c | Delete: own sets only (samples and other users' sets → `InvalidInputException`); removes the set, all its quizzes, its notes/source files and the attempts at those quizzes. |
 | R6 | Marks: MCQ 1, TF 1, SA 3. Total computed by Java. |
 | R7 | All questions must be answered before submit. |
 | R8 | AI marks outside 0..max → whole response rejected → fallback. |
@@ -263,12 +270,12 @@ IDs: `S` / `A` + 4-digit counter (next ID = highest loaded + 1).
 | Panel | Contents | Backend calls |
 |---|---|---|
 | `LoginPanel` | username, password, Login, Register | `UserManager` |
-| `HomePanel` | list of study sets (own + samples), New Study Set, History, Logout | `StudySetManager.listFor` |
-| `NewStudySetPanel` | Choose PDF / paste-text tab, Focus field, count & difficulty dropdowns, Generate (shows "Generating…" + disables buttons) | `StudySetManager.createFrom*` via `SwingWorker` |
-| `NotesPanel` | notes text, Export .txt, Start Quiz | `FileManager.exportNotes` |
+| `HomePanel` | list of study sets (own + samples, with quiz count), New Study Set, Open notes & quizzes, Delete, History, Logout | `StudySetManager.listFor` |
+| `NewStudySetPanel` | step 1: file list (Add files / Remove selected / Clear all) or pasted text, Focus field, Make notes (shows "Generating…" + disables buttons) | `StudySetManager.createFrom*` via `SwingWorker` |
+| `NotesPanel` | notes; quiz list (newest first) with Make new quiz… (`QuizSettingsPanel` dialog: count, difficulty, type %), Start quiz, Past results; Export .txt | `StudySetManager.generateQuiz` via `SwingWorker`, `FileManager.exportNotes` |
 | `QuizPanel` | question i of N, radio buttons or text area, Prev/Next/Submit | `AttemptManager.submit` via `SwingWorker` |
-| `ResultPanel` | score, per-question ✔/✘ + correct answer + feedback, summary, AI disclaimer; Retry same, New questions, Mark now (if pending), Home | `AttemptManager`, `StudySetManager.regenerate` |
-| `HistoryPanel` | table of attempts (date, set, score, status); open → `ResultPanel` read-only | `AttemptManager.listFor` |
+| `ResultPanel` | score, per-question ✔/✘ + correct answer + feedback, summary, AI disclaimer; Retry same, Back to notes and quizzes, Mark now (if pending), Home | `AttemptManager` |
+| `HistoryPanel` | table of attempts (date, set, quiz, score, status); open → `ResultPanel` read-only | `AttemptManager.listFor` |
 
 **Frontend ↔ backend connection** (for report §3.5): the Swing panels hold references to the manager objects and call their methods directly in the same JVM; slow AI calls run in `SwingWorker.doInBackground()` and update the screen in `done()`.
 

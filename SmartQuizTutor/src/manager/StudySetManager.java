@@ -11,6 +11,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import model.Question;
 import model.Quiz;
@@ -20,16 +22,22 @@ import service.AIService;
 import service.FileManager;
 
 /**
- * Creates study sets with the AI and keeps them in a plain array.
- * Files: studysets.txt, questions.txt, notes/&lt;setId&gt;.txt, sources/&lt;setId&gt;.pdf|.txt
+ * Step 1 makes a study set's notes with the AI; step 2 makes any number of quizzes from the same lecture files,
+ * each with its own question count, difficulty and question-type percentages. Sets live in a plain array.
+ * Files: studysets.txt, quizzes.txt, questions.txt, notes/&lt;setId&gt;.txt, sources/&lt;setId&gt;[-n].pdf|.txt
  */
 public class StudySetManager {
     public static final int MAX_TEXT_CHARS = 50_000;
     /** 18 MB: Base64 adds a third, keeping the request under ILMU's 25 MB limit. */
     public static final long MAX_PDF_BYTES = 18L * 1024 * 1024;
+    public static final int MAX_FILES = 5;
+    /** Spare questions asked for, because the AI often drops or garbles a line or two. */
+    static final int SPARE_QUESTIONS = 2;
 
     private static final String SETS_FILE = "studysets.txt";
+    private static final String QUIZZES_FILE = "quizzes.txt";
     private static final String QUESTIONS_FILE = "questions.txt";
+    private static final String[] TYPES = {"MCQ", "TF", "SA"};
 
     private final AIService ai;
     private StudySet[] sets = new StudySet[20];
@@ -47,19 +55,29 @@ public class StudySetManager {
             for (String line : FileManager.readLines(FileManager.file(SETS_FILE))) {
                 try {
                     StudySet s = StudySet.fromLine(line);
-                    java.nio.file.Path notes = notesPath(s.getSetId());
+                    Path notes = notesPath(s.getSetId());
                     if (Files.exists(notes)) s.setNotes(FileManager.readText(notes));
                     add(s);
                 } catch (DataFileException e) {
                     System.err.println(e.getMessage());
                 }
             }
+            for (String line : FileManager.readLines(FileManager.file(QUIZZES_FILE))) {
+                try {
+                    Quiz q = Quiz.fromLine(line);
+                    StudySet s = findById(q.getSetId());
+                    if (s == null) throw new DataFileException("Quiz for an unknown study set: " + line);
+                    if (s.findQuiz(q.getQuizId()) == null) s.addQuiz(q); // an old-format set line may already hold it
+                } catch (DataFileException e) {
+                    System.err.println(e.getMessage());
+                }
+            }
             for (String line : FileManager.readLines(FileManager.file(QUESTIONS_FILE))) {
                 String[] f = FileManager.split(line);
-                StudySet s = f.length > 2 ? findById(f[0]) : null;
+                Quiz q = f.length > 2 ? findQuiz(f[0]) : null;
                 try {
-                    if (s == null) throw new IllegalArgumentException("unknown study set");
-                    s.getQuiz().add(Question.create(Integer.parseInt(f[1]), f, 2));
+                    if (q == null) throw new IllegalArgumentException("unknown quiz");
+                    q.add(Question.create(Integer.parseInt(f[1]), f, 2));
                 } catch (IllegalArgumentException | IllegalStateException e) {
                     System.err.println("Skipped corrupt line in " + QUESTIONS_FILE + ": " + line);
                 }
@@ -69,136 +87,93 @@ public class StudySetManager {
         }
     }
 
-    // ---------- creating ----------
+    // ---------- step 1: notes ----------
 
-    /** .pdf goes to the AI as-is; .txt is read and sent as text. */
-    public StudySet createFromFile(String owner, File file, String focus, int questionCount, String difficulty)
+    /**
+     * Notes from 1..MAX_FILES files: every .pdf goes to the AI as-is, every .txt is read and joined into one text.
+     * If the student already has notes from exactly these files and focus, that set is returned (no AI call).
+     */
+    public StudySet createFromFiles(String owner, File[] files, String focus)
             throws EmptyNotesException, NotesTooLongException, UnsupportedFileException, InvalidInputException,
                    AIServiceException, InvalidAIResponseException, DataFileException {
-        if (file == null) throw new EmptyNotesException("Please choose a file or paste your notes.");
-        String name = file.getName().toLowerCase();
-        if (!name.endsWith(".pdf") && !name.endsWith(".txt")) {
-            throw new UnsupportedFileException("Only .pdf and .txt files are supported (you chose \"" + file.getName() + "\").");
+        if (files == null || files.length == 0) throw new EmptyNotesException("Please choose a file or paste your notes.");
+        if (files.length > MAX_FILES) throw new InvalidInputException("You can upload at most " + MAX_FILES + " files at once.");
+        long pdfTotal = 0;
+        for (File file : files) {
+            String name = file.getName().toLowerCase();
+            if (!name.endsWith(".pdf") && !name.endsWith(".txt")) {
+                throw new UnsupportedFileException("Only .pdf and .txt files are supported (you chose \"" + file.getName() + "\").");
+            }
+            if (!file.isFile()) throw new EmptyNotesException("The file \"" + file.getName() + "\" was not found.");
+            if (name.endsWith(".pdf")) pdfTotal += file.length();
         }
-        if (!file.isFile()) throw new EmptyNotesException("The file \"" + file.getName() + "\" was not found.");
-        byte[] bytes;
-        try {
-            if (file.length() > MAX_PDF_BYTES) throw new NotesTooLongException("The file is over 18 MB. Upload one chapter at a time.");
-            bytes = Files.readAllBytes(file.toPath());
-        } catch (IOException e) {
-            throw new DataFileException("Could not read \"" + file.getName() + "\": " + e.getMessage());
+        if (pdfTotal > MAX_PDF_BYTES) {
+            throw new NotesTooLongException("The PDF files add up to over 18 MB. Upload fewer or smaller files.");
         }
-        String title = file.getName().replaceFirst("\\.[^.]+$", "");
-        if (name.endsWith(".txt")) {
-            return createFromText(owner, title, new String(bytes, StandardCharsets.UTF_8), focus, questionCount, difficulty);
+        byte[][] sources = new byte[files.length][];
+        String[] exts = new String[files.length];
+        int pdfCount = 0;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < files.length; i++) {
+            try {
+                sources[i] = Files.readAllBytes(files[i].toPath());
+            } catch (IOException e) {
+                throw new DataFileException("Could not read \"" + files[i].getName() + "\": " + e.getMessage());
+            }
+            if (sources[i].length == 0) throw new EmptyNotesException("The file \"" + files[i].getName() + "\" is empty.");
+            exts[i] = files[i].getName().toLowerCase().endsWith(".pdf") ? ".pdf" : ".txt";
+            if (exts[i].equals(".pdf")) {
+                pdfCount++;
+            } else {
+                if (files.length > 1) text.append("--- File: ").append(files[i].getName()).append(" ---\n");
+                text.append(new String(sources[i], StandardCharsets.UTF_8)).append("\n\n");
+            }
         }
-        if (bytes.length == 0) throw new EmptyNotesException("The PDF file is empty.");
-        checkSettings(questionCount, difficulty);
-        return build(owner, title, "PDF", ".pdf", bytes, null, bytes, focus, questionCount, difficulty);
+        String title = files[0].getName().replaceFirst("\\.[^.]+$", "")
+                + (files.length > 1 ? " (+" + (files.length - 1) + " more)" : "");
+        if (pdfCount == 0) {
+            // only .txt files: same path as pasted text
+            return createFromText(owner, title, text.toString().trim(), focus);
+        }
+        return createNotes(owner, title, sources, exts, text.toString().trim(), focus);
     }
 
-    public StudySet createFromText(String owner, String title, String text, String focus, int questionCount, String difficulty)
+    public StudySet createFromText(String owner, String title, String text, String focus)
             throws EmptyNotesException, NotesTooLongException, InvalidInputException,
                    AIServiceException, InvalidAIResponseException, DataFileException {
         if (text == null || text.isBlank()) throw new EmptyNotesException("The notes are empty. Paste some text or choose a file.");
-        if (text.length() > MAX_TEXT_CHARS) {
-            throw new NotesTooLongException("The notes have " + text.length() + " characters (max " + MAX_TEXT_CHARS
-                    + "). Upload one chapter at a time.");
-        }
-        checkSettings(questionCount, difficulty);
         String t = title != null && !title.isBlank() ? title
                 : focus != null && !focus.isBlank() ? focus.trim() : "Pasted notes";
-        return build(owner, t, "TEXT", ".txt", text.getBytes(StandardCharsets.UTF_8), text, null, focus, questionCount, difficulty);
+        return createNotes(owner, t, new byte[][] {text.getBytes(StandardCharsets.UTF_8)}, new String[] {".txt"}, text, focus);
     }
 
-    /** "New questions from same notes": a fresh study set from the saved source file. */
-    public StudySet regenerate(StudySet old, String owner, int questionCount)
-            throws EmptyNotesException, NotesTooLongException, InvalidInputException,
-                   AIServiceException, InvalidAIResponseException, DataFileException {
-        File source = FileManager.sourcePath(old.getSourceFile()).toFile();
-        if (!source.isFile()) throw new DataFileException("The original notes for \"" + old.getTitle() + "\" are missing.");
-        String title = old.getTitle().replaceFirst(" \\(new\\)$", "") + " (new)";
+    private StudySet createNotes(String owner, String title, byte[][] sources, String[] exts, String text, String focus)
+            throws NotesTooLongException, AIServiceException, InvalidAIResponseException, DataFileException {
+        checkTextLength(text);
+        String cleanFocus = focus == null ? "" : focus.trim();
+        // same files again: open the notes the student already has instead of writing different ones
+        StudySet same = findSameSource(owner, sources, cleanFocus);
+        if (same != null) return same;
+
+        byte[][] pdfs = pdfsOnly(sources, exts);
+        String notes;
         try {
-            if (old.getSourceType().equals("PDF")) {
-                checkSettings(questionCount, old.getDifficulty());
-                byte[] bytes = FileManager.readBytes(source.toPath());
-                return build(owner, title, "PDF", ".pdf", bytes, null, bytes, old.getFocus(), questionCount, old.getDifficulty());
-            }
-            return createFromText(owner, title, FileManager.readText(source.toPath()), old.getFocus(), questionCount, old.getDifficulty());
-        } catch (IOException e) {
-            throw new DataFileException("Could not read the original notes: " + e.getMessage());
+            notes = AIResponseParser.parseNotes(ai.generateNotes(text.isEmpty() ? null : text, pdfs, cleanFocus));
+        } catch (InvalidAIResponseException firstTry) { // the AI occasionally breaks the format; one more try
+            notes = AIResponseParser.parseNotes(ai.generateNotes(text.isEmpty() ? null : text, pdfs, cleanFocus));
         }
-    }
-
-    /**
-     * Keeps exactly n questions (fewer only if the AI wrote fewer), following the
-     * 50/20/30 MCQ/TF/SA mix first, then filling any gap with the leftovers.
-     */
-    public static Quiz pick(Quiz all, int n) {
-        int[] mix = AIService.questionMix(n);
-        String[] types = {"MCQ", "TF", "SA"};
-        boolean[] used = new boolean[all.getCount()];
-        Quiz out = new Quiz();
-        for (int t = 0; t < types.length; t++) {
-            int taken = 0;
-            for (int i = 0; i < all.getCount() && taken < mix[t]; i++) {
-                if (all.get(i).getType().equals(types[t])) {
-                    out.add(all.get(i));
-                    used[i] = true;
-                    taken++;
-                }
-            }
+        String id = nextSetId();
+        // one file keeps the old name "S0003.pdf"; more become "S0003.pdf,S0003-2.txt,..."
+        String[] names = new String[sources.length];
+        String sourceFile = "";
+        for (int i = 0; i < sources.length; i++) {
+            names[i] = id + (i == 0 ? "" : "-" + (i + 1)) + exts[i];
+            sourceFile += (i == 0 ? "" : ",") + names[i];
         }
-        for (int i = 0; i < all.getCount() && out.getCount() < n; i++) {
-            if (!used[i]) out.add(all.get(i));
-        }
-        return out;
-    }
-
-    private static void checkSettings(int questionCount, String difficulty) throws InvalidInputException {
-        if (questionCount != 5 && questionCount != 10 && questionCount != 15) {
-            throw new InvalidInputException("Number of questions must be 5, 10 or 15.");
-        }
-        if (!"EASY".equals(difficulty) && !"MEDIUM".equals(difficulty) && !"HARD".equals(difficulty)) {
-            throw new InvalidInputException("Difficulty must be EASY, MEDIUM or HARD.");
-        }
-    }
-
-    /** Spare questions asked for, because the AI often drops or garbles a line or two. */
-    static final int SPARE_QUESTIONS = 2;
-
-    /**
-     * Asks the AI (text or pdf), parses the reply and saves the new set.
-     * The AI is asked for a couple of spare questions, then exactly questionCount are kept.
-     * If it still falls short or is unreadable it gets one retry; the better result is kept.
-     */
-    private StudySet build(String owner, String title, String type, String ext, byte[] source,
-                           String text, byte[] pdf, String focus, int questionCount, String difficulty)
-            throws AIServiceException, NotesTooLongException, InvalidAIResponseException, DataFileException {
-        String notes = null;
-        Quiz quiz = null;
-        InvalidAIResponseException lastError = null;
-        for (int attempt = 1; attempt <= 2 && (quiz == null || quiz.getCount() < questionCount); attempt++) {
-            String reply = ai.generateStudySet(text, pdf, questionCount + SPARE_QUESTIONS, difficulty, focus);
-            try {
-                String n = AIResponseParser.parseNotes(reply);
-                Quiz q = pick(AIResponseParser.parseQuiz(reply), questionCount);
-                if (quiz == null || q.getCount() > quiz.getCount()) {
-                    notes = n;
-                    quiz = q;
-                }
-            } catch (InvalidAIResponseException e) {
-                lastError = e;
-            }
-        }
-        if (quiz == null) throw lastError;
-        String id = nextId();
-        StudySet s = new StudySet(id, owner, title, type, id + ext, focus == null ? "" : focus.trim(),
-                difficulty, LocalDateTime.now().withNano(0).toString());
+        StudySet s = new StudySet(id, owner, title, pdfs.length > 0 ? "PDF" : "TEXT", sourceFile, cleanFocus, now());
         s.setNotes(notes);
-        s.setQuiz(quiz);
         try {
-            FileManager.saveSource(s.getSourceFile(), source);
+            for (int i = 0; i < sources.length; i++) FileManager.saveSource(names[i], sources[i]);
         } catch (IOException e) {
             throw new DataFileException("Could not save a copy of the notes: " + e.getMessage());
         }
@@ -207,10 +182,216 @@ public class StudySetManager {
         return s;
     }
 
+    // ---------- step 2: quizzes ----------
+
+    /**
+     * A new quiz from the set's original lecture files, with the student's chosen settings.
+     * Sample sets are shared by everyone, so a quiz on a sample goes into the student's own copy of it
+     * (quiz.getSetId() tells which set it landed in).
+     * The AI is asked for a couple of spare questions, then exactly questionCount are kept;
+     * if it still falls short or is unreadable it gets one retry and the better result is kept.
+     */
+    public Quiz generateQuiz(StudySet set, String username, int questionCount, String difficulty, int[] mix)
+            throws InvalidInputException, AIServiceException, NotesTooLongException,
+                   InvalidAIResponseException, DataFileException {
+        checkSettings(questionCount, difficulty, mix);
+        String[] names = set.getSourceFile().split(",");
+        byte[][] sources = new byte[names.length][];
+        String[] exts = new String[names.length];
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            Path source = FileManager.sourcePath(names[i]);
+            if (!Files.isRegularFile(source)) throw new DataFileException("The original notes for \"" + set.getTitle() + "\" are missing.");
+            try {
+                sources[i] = FileManager.readBytes(source);
+            } catch (IOException e) {
+                throw new DataFileException("Could not read the original notes: " + e.getMessage());
+            }
+            exts[i] = names[i].endsWith(".pdf") ? ".pdf" : ".txt";
+            if (exts[i].equals(".txt")) text.append(new String(sources[i], StandardCharsets.UTF_8)).append("\n\n");
+        }
+        String notesText = text.toString().trim();
+        checkTextLength(notesText);
+        byte[][] pdfs = pdfsOnly(sources, exts);
+
+        Quiz quiz = null;
+        InvalidAIResponseException lastError = null;
+        for (int attempt = 1; attempt <= 2 && (quiz == null || quiz.getCount() < questionCount); attempt++) {
+            String reply = ai.generateQuiz(notesText.isEmpty() ? null : notesText, pdfs,
+                    questionCount + SPARE_QUESTIONS, difficulty, set.getFocus(), mix);
+            try {
+                Quiz q = pick(AIResponseParser.parseQuiz(reply), questionCount, mix);
+                if (quiz == null || q.getCount() > quiz.getCount()) quiz = q;
+            } catch (InvalidAIResponseException e) {
+                lastError = e;
+            }
+        }
+        if (quiz == null) throw lastError;
+
+        StudySet target = set.isSample() ? copyOfSample(set, username, sources, exts) : set;
+        quiz.setInfo(nextQuizId(), target.getSetId(), difficulty, mix, now());
+        target.addQuiz(quiz);
+        save(target);
+        return quiz;
+    }
+
+    /** The student's own copy of a sample set: same notes and source files, no quizzes yet. */
+    private StudySet copyOfSample(StudySet sample, String username, byte[][] sources, String[] exts) throws DataFileException {
+        String id = nextSetId();
+        String[] names = new String[sources.length];
+        String sourceFile = "";
+        for (int i = 0; i < sources.length; i++) {
+            names[i] = id + (i == 0 ? "" : "-" + (i + 1)) + exts[i];
+            sourceFile += (i == 0 ? "" : ",") + names[i];
+        }
+        StudySet copy = new StudySet(id, username, sample.getTitle().replace(" (sample)", "") + " (my copy)",
+                sample.getSourceType(), sourceFile, sample.getFocus(), now());
+        copy.setNotes(sample.getNotes());
+        try {
+            for (int i = 0; i < sources.length; i++) FileManager.saveSource(names[i], sources[i]);
+        } catch (IOException e) {
+            throw new DataFileException("Could not save a copy of the notes: " + e.getMessage());
+        }
+        add(copy);
+        return copy;
+    }
+
+    /**
+     * Keeps exactly n questions (fewer only if the AI wrote fewer), following the
+     * chosen MCQ/TF/SA percentages first, then filling any gap with leftovers of the types
+     * the student asked for (a type set to 0% is never used).
+     */
+    public static Quiz pick(Quiz all, int n, int[] pct) {
+        int[] mix = AIService.questionMix(n, pct);
+        boolean[] used = new boolean[all.getCount()];
+        Quiz out = new Quiz();
+        for (int t = 0; t < TYPES.length; t++) {
+            int taken = 0;
+            for (int i = 0; i < all.getCount() && taken < mix[t]; i++) {
+                if (all.get(i).getType().equals(TYPES[t])) {
+                    out.add(all.get(i));
+                    used[i] = true;
+                    taken++;
+                }
+            }
+        }
+        for (int i = 0; i < all.getCount() && out.getCount() < n; i++) {
+            if (!used[i] && pct[typeIndex(all.get(i).getType())] > 0) out.add(all.get(i));
+        }
+        return out;
+    }
+
+    private static int typeIndex(String type) {
+        for (int t = 0; t < TYPES.length; t++) if (TYPES[t].equals(type)) return t;
+        return 0;
+    }
+
+    /** 5/10/15 questions, EASY/MEDIUM/HARD, percentages in whole tens adding up to 100. */
+    private static void checkSettings(int questionCount, String difficulty, int[] mix) throws InvalidInputException {
+        if (questionCount != 5 && questionCount != 10 && questionCount != 15) {
+            throw new InvalidInputException("Number of questions must be 5, 10 or 15.");
+        }
+        if (!"EASY".equals(difficulty) && !"MEDIUM".equals(difficulty) && !"HARD".equals(difficulty)) {
+            throw new InvalidInputException("Difficulty must be EASY, MEDIUM or HARD.");
+        }
+        if (mix == null || mix.length != 3) throw new InvalidInputException("Please choose the question type percentages.");
+        int total = 0;
+        for (int p : mix) {
+            if (p < 0 || p > 100 || p % 10 != 0) throw new InvalidInputException("Each question type must be 0%, 10%, 20% ... 100%.");
+            total += p;
+        }
+        if (total != 100) {
+            throw new InvalidInputException("The question type percentages must add up to 100% (now " + total + "%).");
+        }
+    }
+
+    private static void checkTextLength(String text) throws NotesTooLongException {
+        if (text.length() > MAX_TEXT_CHARS) {
+            throw new NotesTooLongException("The notes have " + text.length() + " characters (max " + MAX_TEXT_CHARS
+                    + "). Upload one chapter at a time.");
+        }
+    }
+
+    private static byte[][] pdfsOnly(byte[][] sources, String[] exts) {
+        int n = 0;
+        for (String ext : exts) if (ext.equals(".pdf")) n++;
+        byte[][] pdfs = new byte[n][];
+        n = 0;
+        for (int i = 0; i < exts.length; i++) if (exts[i].equals(".pdf")) pdfs[n++] = sources[i];
+        return pdfs;
+    }
+
+    private static String now() {
+        return LocalDateTime.now().withNano(0).toString();
+    }
+
+    // ---------- same files again ----------
+
+    /**
+     * A set this user can see that was made from exactly the same files (in any order) with the same focus.
+     * Files are compared byte by byte with the saved copies in data/sources.
+     */
+    public StudySet findSameSource(String owner, byte[][] sources, String focus) {
+        for (int i = count - 1; i >= 0; i--) {
+            StudySet s = sets[i];
+            if (!s.isVisibleTo(owner) || !s.getFocus().equalsIgnoreCase(focus)) continue;
+            String[] names = s.getSourceFile().split(",");
+            if (names.length == sources.length && sameFiles(names, sources)) return s;
+        }
+        return null;
+    }
+
+    private static boolean sameFiles(String[] names, byte[][] sources) {
+        boolean[] matched = new boolean[names.length];
+        for (byte[] source : sources) {
+            boolean found = false;
+            for (int j = 0; j < names.length && !found; j++) {
+                Path saved = FileManager.sourcePath(names[j]);
+                try {
+                    found = !matched[j] && Files.isRegularFile(saved) && Files.size(saved) == source.length
+                            && MessageDigest.isEqual(source, FileManager.readBytes(saved));
+                } catch (IOException e) {
+                    found = false; // unreadable copy: treat as different
+                }
+                matched[j] = matched[j] || found;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    // ---------- deleting ----------
+
+    /** Removes the user's own set, its quizzes, notes file and source copies. Samples cannot be deleted. */
+    public void delete(StudySet set, String username) throws InvalidInputException, DataFileException {
+        if (set.isSample()) throw new InvalidInputException("Sample study sets cannot be deleted.");
+        if (!set.getOwner().equals(username)) throw new InvalidInputException("You can only delete your own study sets.");
+        int at = -1;
+        for (int i = 0; i < count; i++) if (sets[i] == set) at = i;
+        if (at < 0) throw new InvalidInputException("This study set was already deleted.");
+        for (int i = at; i < count - 1; i++) sets[i] = sets[i + 1];
+        sets[--count] = null;
+        saveIndex(); // the index first: if removing a file fails below, the set is still gone from the app
+        try {
+            Files.deleteIfExists(notesPath(set.getSetId()));
+            for (String name : set.getSourceFile().split(",")) Files.deleteIfExists(FileManager.sourcePath(name));
+        } catch (IOException e) {
+            throw new DataFileException("The study set was removed, but some of its files could not be deleted: " + e.getMessage());
+        }
+    }
+
     // ---------- queries ----------
 
     public StudySet findById(String setId) {
         for (int i = 0; i < count; i++) if (sets[i].getSetId().equals(setId)) return sets[i];
+        return null;
+    }
+
+    public Quiz findQuiz(String quizId) {
+        for (int i = 0; i < count; i++) {
+            Quiz q = sets[i].findQuiz(quizId);
+            if (q != null) return q;
+        }
         return null;
     }
 
@@ -239,42 +420,68 @@ public class StudySetManager {
         sets[count++] = s;
     }
 
-    /** Writes the set's notes file, then rewrites studysets.txt and questions.txt. */
+    /** Writes the set's notes file, then rewrites studysets.txt, quizzes.txt and questions.txt. */
     public void save(StudySet changed) throws DataFileException {
         try {
             FileManager.writeText(notesPath(changed.getSetId()), changed.getNotes());
-            String[] setLines = new String[count];
-            int questionTotal = 0;
-            for (int i = 0; i < count; i++) {
-                setLines[i] = sets[i].toFileLine();
-                questionTotal += sets[i].getQuiz().getCount();
+        } catch (IOException e) {
+            throw new DataFileException("Could not save study sets: " + e.getMessage());
+        }
+        saveIndex();
+    }
+
+    private void saveIndex() throws DataFileException {
+        int quizTotal = 0, questionTotal = 0;
+        for (int i = 0; i < count; i++) {
+            quizTotal += sets[i].getQuizCount();
+            for (int j = 0; j < sets[i].getQuizCount(); j++) questionTotal += sets[i].getQuiz(j).getCount();
+        }
+        String[] setLines = new String[count];
+        String[] quizLines = new String[quizTotal];
+        String[] qLines = new String[questionTotal];
+        int nq = 0, n = 0;
+        for (int i = 0; i < count; i++) {
+            setLines[i] = sets[i].toFileLine();
+            for (int j = 0; j < sets[i].getQuizCount(); j++) {
+                Quiz quiz = sets[i].getQuiz(j);
+                quizLines[nq++] = quiz.toFileLine();
+                for (int k = 0; k < quiz.getCount(); k++) qLines[n++] = quiz.get(k).toFileLine(quiz.getQuizId());
             }
-            String[] qLines = new String[questionTotal];
-            int n = 0;
-            for (int i = 0; i < count; i++) {
-                Quiz q = sets[i].getQuiz();
-                for (int j = 0; j < q.getCount(); j++) qLines[n++] = q.get(j).toFileLine(sets[i].getSetId());
-            }
+        }
+        try {
             FileManager.writeLines(FileManager.file(SETS_FILE), setLines, count);
+            FileManager.writeLines(FileManager.file(QUIZZES_FILE), quizLines, nq);
             FileManager.writeLines(FileManager.file(QUESTIONS_FILE), qLines, n);
         } catch (IOException e) {
             throw new DataFileException("Could not save study sets: " + e.getMessage());
         }
     }
 
-    private String nextId() {
+    private String nextSetId() {
         int max = 0;
-        for (int i = 0; i < count; i++) {
-            try {
-                max = Math.max(max, Integer.parseInt(sets[i].getSetId().substring(1)));
-            } catch (NumberFormatException | IndexOutOfBoundsException ignored) {
-                // non-standard id: ignore when numbering
-            }
-        }
+        for (int i = 0; i < count; i++) max = Math.max(max, idNumber(sets[i].getSetId(), 'S'));
         return String.format("S%04d", max + 1);
     }
 
-    private static java.nio.file.Path notesPath(String setId) {
+    /** Quiz ids start with Q; quizzes from the old one-quiz-per-set format keep their set's S id. */
+    private String nextQuizId() {
+        int max = 0;
+        for (int i = 0; i < count; i++) {
+            for (int j = 0; j < sets[i].getQuizCount(); j++) max = Math.max(max, idNumber(sets[i].getQuiz(j).getQuizId(), 'Q'));
+        }
+        return String.format("Q%04d", max + 1);
+    }
+
+    private static int idNumber(String id, char prefix) {
+        if (id.isEmpty() || id.charAt(0) != prefix) return 0;
+        try {
+            return Integer.parseInt(id.substring(1));
+        } catch (NumberFormatException e) {
+            return 0; // non-standard id: ignore when numbering
+        }
+    }
+
+    private static Path notesPath(String setId) {
         return FileManager.file("notes").resolve(setId + ".txt");
     }
 }

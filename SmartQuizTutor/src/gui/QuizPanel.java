@@ -28,7 +28,8 @@ class QuizPanel extends JPanel {
     private final JButton next = new JButton("Next");
 
     private StudySet set;
-    private Quiz quiz;
+    private Quiz original;  // the saved quiz
+    private Quiz quiz;      // this try's answer sheet
     private int index;
     private ButtonGroup group;      // MCQ / TF
     private JTextArea shortAnswer;  // SA
@@ -62,20 +63,21 @@ class QuizPanel extends JPanel {
         next.addActionListener(e -> move(1));
         quit.addActionListener(e -> {
             int ok = JOptionPane.showConfirmDialog(this, "Quit this quiz? Your answers will be lost.", "Quit", JOptionPane.YES_NO_OPTION);
-            if (ok == JOptionPane.YES_OPTION) frame.showHome();
+            if (ok == JOptionPane.YES_OPTION) frame.showNotes(set);
         });
         submit.addActionListener(e -> {
             saveAnswer();
             String user = frame.getCurrentUser().getUsername();
             frame.runAsync("Marking your answers…", () -> frame.attempts.submit(user, set, quiz),
-                    attempt -> frame.showResult(attempt, set));
+                    attempt -> frame.showResult(attempt, set, original));
         });
     }
 
     /** Every start uses a blank copy, so retries never see old answers. */
-    void start(StudySet s) {
+    void start(StudySet s, Quiz q) {
         set = s;
-        quiz = s.getQuiz().copyBlank();
+        original = q;
+        quiz = q.copyBlank();
         index = 0;
         showQuestion();
     }

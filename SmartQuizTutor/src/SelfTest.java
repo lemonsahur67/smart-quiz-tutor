@@ -48,7 +48,7 @@ public class SelfTest {
         real.load();
         StudySet sample = real.findById("S0001");
         check(sample != null && sample.isSample(), "sample study set S0001 loads");
-        check(sample != null && sample.getQuiz().getCount() == 10, "sample has 10 questions");
+        check(sample != null && sample.getQuizCount() == 1 && sample.getQuiz(0).getCount() == 10, "old-format sample loads as 1 quiz of 10 questions");
         check(sample != null && sample.getNotes().startsWith("## What an array is"), "sample notes load");
 
         // everything below writes into a temporary folder
@@ -82,12 +82,21 @@ public class SelfTest {
         Quiz spare = AIResponseParser.parseQuiz("===NOTES===\nn\n===QUIZ===\n"
                 + "MCQ|m1|a|b|c|d|A\nMCQ|m2|a|b|c|d|A\nMCQ|m3|a|b|c|d|A\nMCQ|m4|a|b|c|d|A\n"
                 + "TF|t1|TRUE\nSA|s1|x\nSA|s2|x\n");
-        Quiz five = StudySetManager.pick(spare, 5);
+        Quiz five = StudySetManager.pick(spare, 5, Quiz.DEFAULT_MIX);
         check(five.getCount() == 5 && five.get(2).getText().equals("m3") && five.get(3).getText().equals("t1")
                 && five.get(4).getText().equals("s1") && five.get(4).getNumber() == 5, "pick keeps 5 with 3/1/1 mix");
         Quiz fill = StudySetManager.pick(AIResponseParser.parseQuiz("===NOTES===\nn\n===QUIZ===\n"
-                + "MCQ|m1|a|b|c|d|A\nMCQ|m2|a|b|c|d|A\nMCQ|m3|a|b|c|d|A\nMCQ|m4|a|b|c|d|A\nMCQ|m5|a|b|c|d|A\n"), 5);
+                + "MCQ|m1|a|b|c|d|A\nMCQ|m2|a|b|c|d|A\nMCQ|m3|a|b|c|d|A\nMCQ|m4|a|b|c|d|A\nMCQ|m5|a|b|c|d|A\n"), 5, Quiz.DEFAULT_MIX);
         check(fill.getCount() == 5, "pick fills a missing type with leftovers");
+        Quiz mcqOnly = StudySetManager.pick(spare, 5, new int[] {100, 0, 0});
+        check(mcqOnly.getCount() == 4 && mcqOnly.get(3).getType().equals("MCQ"), "pick never uses a 0% type");
+
+        // 2b. chosen question-type percentages
+        int[] mixA = AIService.questionMix(10, new int[] {100, 0, 0}), mixB = AIService.questionMix(5, new int[] {0, 50, 50}),
+              mixC = AIService.questionMix(12, new int[] {30, 30, 40});
+        check(mixA[0] == 10 && mixA[1] == 0 && mixA[2] == 0, "mix 100/0/0 -> 10/0/0");
+        check(mixB[0] == 0 && mixB[1] + mixB[2] == 5 && mixB[1] >= 2 && mixB[2] >= 2, "mix 0/50/50 of 5 -> no MCQ, split 3/2");
+        check(mixC[0] + mixC[1] + mixC[2] == 12 && mixC[0] >= 3 && mixC[1] >= 3 && mixC[2] >= 4, "mix 30/30/40 of 12 adds up");
 
         // 3. bad replies
         expect(InvalidAIResponseException.class, "reply without quiz section", () -> AIResponseParser.parseQuiz("===NOTES===\nhi"));
@@ -143,44 +152,102 @@ public class SelfTest {
 
         // 8. study sets: save/reload and input exceptions
         StudySetManager sets = new StudySetManager(noKeyAi);
-        StudySet set = new StudySet("S0001", "user1", "Arrays", "TEXT", "S0001.txt", "", "MEDIUM", "2026-12-07T10:00");
+        StudySet set = new StudySet("S0001", "user1", "Arrays", "TEXT", "S0001.txt", "", "2026-12-07T10:00");
         set.setNotes("line one\nline | two");
-        set.setQuiz(AIResponseParser.parseQuiz(GOOD_REPLY));
+        Quiz q1 = AIResponseParser.parseQuiz(GOOD_REPLY), q2 = AIResponseParser.parseQuiz(GOOD_REPLY);
+        q1.setInfo("Q0001", "S0001", "MEDIUM", Quiz.DEFAULT_MIX, "2026-12-07T10:01");
+        q2.setInfo("Q0002", "S0001", "HARD", new int[] {70, 0, 30}, "2026-12-07T10:02");
+        set.addQuiz(q1);
+        set.addQuiz(q2);
         sets.add(set);
         sets.save(set);
         StudySetManager sets2 = new StudySetManager(noKeyAi);
         sets2.load();
         StudySet back = sets2.findById("S0001");
-        check(back != null && back.getNotes().equals("line one\nline | two") && back.getQuiz().getCount() == 3,
-                "study set + notes + questions reload");
-        check(back != null && back.getQuiz().get(0).correctAnswerText().equals("B) 0"), "reloaded MCQ keeps answer");
-        expect(EmptyNotesException.class, "empty notes", () -> sets.createFromText("user1", null, "  ", "", 5, "EASY"));
+        check(back != null && back.getNotes().equals("line one\nline | two") && back.getQuizCount() == 2
+                && back.getQuiz(0).getCount() == 3 && back.getQuiz(1).getCount() == 3, "study set + notes + 2 quizzes reload");
+        check(back != null && back.getQuiz(0).get(0).correctAnswerText().equals("B) 0"), "reloaded MCQ keeps answer");
+        check(back != null && back.getQuiz(1).getDifficulty().equals("HARD") && back.getQuiz(1).getMix()[0] == 70
+                && back.getQuiz(1).getMix()[1] == 0 && back.quizzesNewestFirst()[0] == back.getQuiz(1),
+                "each quiz keeps its own difficulty and mix; newest listed first");
+        StudySet oldLine = StudySet.fromLine("S0098|u|t|TEXT|S0098.txt||EASY|d|10/0/90");
+        check(oldLine.getQuizCount() == 1 && oldLine.getQuiz(0).getQuizId().equals("S0098")
+                && oldLine.getQuiz(0).getMix()[2] == 90, "old one-quiz line loads as a set with one quiz");
+        expect(EmptyNotesException.class, "empty notes", () -> sets.createFromText("user1", null, "  ", ""));
         expect(NotesTooLongException.class, "notes over 50,000 chars",
-                () -> sets.createFromText("user1", null, "x".repeat(StudySetManager.MAX_TEXT_CHARS + 1), "", 5, "EASY"));
-        expect(UnsupportedFileException.class, "unsupported .docx", () -> sets.createFromFile("user1", new File("notes.docx"), "", 5, "EASY"));
-        expect(EmptyNotesException.class, "no file chosen", () -> sets.createFromFile("user1", null, "", 5, "EASY"));
-        expect(InvalidInputException.class, "bad question count", () -> sets.createFromText("user1", null, "notes", "", 7, "EASY"));
-        expect(AIServiceException.class, "no API key", () -> sets.createFromText("user1", null, "notes", "", 5, "EASY"));
+                () -> sets.createFromText("user1", null, "x".repeat(StudySetManager.MAX_TEXT_CHARS + 1), ""));
+        expect(UnsupportedFileException.class, "unsupported .docx", () -> sets.createFromFiles("user1", new File[] {new File("notes.docx")}, ""));
+        expect(EmptyNotesException.class, "no file chosen", () -> sets.createFromFiles("user1", new File[0], ""));
+        expect(InvalidInputException.class, "more than " + StudySetManager.MAX_FILES + " files",
+                () -> sets.createFromFiles("user1", new File[StudySetManager.MAX_FILES + 1], ""));
+        File txt1 = tmp.resolve("ch1.txt").toFile(), txt2 = tmp.resolve("ch2.txt").toFile();
+        Files.writeString(txt1.toPath(), "Chapter 1 notes");
+        Files.writeString(txt2.toPath(), "Chapter 2 notes");
+        expect(UnsupportedFileException.class, "one bad file among several",
+                () -> sets.createFromFiles("user1", new File[] {txt1, new File("notes.docx")}, ""));
+        expect(AIServiceException.class, "two .txt files reach the AI call",
+                () -> sets.createFromFiles("user1", new File[] {txt1, txt2}, ""));
+        File[] added = FileManager.addUnique(new File[] {txt1}, new File[] {txt2, txt1, new File(txt2.getPath())});
+        check(added.length == 2 && added[0] == txt1 && added[1] == txt2, "adding files skips ones already chosen");
+        String content = AIService.pdfContent("extra text", new byte[][] {{1}, {2}});
+        check(content.split("\"image_url\":\\{").length - 1 == 2 && content.contains("extra text"),
+                "two PDFs + text go in one request");
+        expect(AIServiceException.class, "no API key (notes)", () -> sets.createFromText("user1", null, "notes", ""));
+        expect(InvalidInputException.class, "bad question count", () -> sets.generateQuiz(set, "user1", 7, "EASY", Quiz.DEFAULT_MIX));
+        expect(InvalidInputException.class, "bad difficulty", () -> sets.generateQuiz(set, "user1", 5, "SUPER", Quiz.DEFAULT_MIX));
+        expect(InvalidInputException.class, "percentages not adding to 100",
+                () -> sets.generateQuiz(set, "user1", 5, "EASY", new int[] {50, 20, 20}));
+        expect(InvalidInputException.class, "percentage not a whole ten",
+                () -> sets.generateQuiz(set, "user1", 5, "EASY", new int[] {55, 15, 30}));
+        expect(exception.DataFileException.class, "quiz needs the saved lecture files",
+                () -> sets.generateQuiz(set, "user1", 5, "EASY", Quiz.DEFAULT_MIX));
+
+        // 8b. same files again -> same notes (found by comparing the saved source copies)
+        FileManager.saveSource("S0001.txt", "Arrays notes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[][] same = {"Arrays notes".getBytes(java.nio.charset.StandardCharsets.UTF_8)};
+        check(sets.findSameSource("user1", same, "") == set, "same file + focus finds the earlier set");
+        check(sets.findSameSource("user1", same, "Chapter 2") == null, "different focus is not a match");
+        check(sets.findSameSource("user1", new byte[][] {{1, 2}}, "") == null, "different file is not a match");
+        check(sets.findSameSource("user2", same, "") == null, "another user's set is not a match");
+        int setsBefore = sets.getCount();
+        check(sets.createFromText("user1", null, "Arrays notes", "") == set && sets.getCount() == setsBefore,
+                "uploading the same notes again opens the existing set (no AI call)");
+        expect(AIServiceException.class, "no API key (quiz)", () -> sets.generateQuiz(set, "user1", 5, "EASY", Quiz.DEFAULT_MIX));
 
         // 9. attempts: unanswered, fallback marking, save/reload
         AttemptManager attempts = new AttemptManager(noKeyAi);
-        expect(UnansweredQuestionException.class, "unanswered questions", () -> attempts.submit("user1", back, back.getQuiz().copyBlank()));
-        Attempt a = attempts.submit("user1", back, answer(back.getQuiz().copyBlank(), "B", "TRUE", "my answer"));
-        check(a.isPending() && a.getScore() == 1 && a.getTotal() == 5, "AI down: MCQ/TF marked by Java, SA pending");
+        expect(UnansweredQuestionException.class, "unanswered questions", () -> attempts.submit("user1", back, back.getQuiz(0).copyBlank()));
+        Attempt a = attempts.submit("user1", back, answer(back.getQuiz(0).copyBlank(), "B", "TRUE", "my answer"));
+        check(a.isPending() && a.getScore() == 1 && a.getTotal() == 5 && a.getQuizId().equals("Q0001"), "AI down: MCQ/TF marked by Java, SA pending");
         AttemptManager attempts2 = new AttemptManager(noKeyAi);
         attempts2.load();
         Attempt a2 = attempts2.listFor("user1").length == 1 ? attempts2.listFor("user1")[0] : null;
-        Quiz shown = back.getQuiz().copyBlank();
+        Quiz shown = back.getQuiz(0).copyBlank();
         if (a2 != null) a2.applyTo(shown);
         check(a2 != null && a2.isPending() && a2.getScore() == 1, "attempt reloads");
         check(shown.get(0).getStudentAnswer().equals("B") && shown.get(2).getFeedback().equals("Pending AI marking."),
                 "answers and feedback reload");
 
+        // 9b. deleting a study set removes its files and its attempts
+        StudySet sampleSet = new StudySet("S0050", StudySet.SAMPLE_OWNER, "Sample", "TEXT", "S0050.txt", "", "d");
+        sets.add(sampleSet);
+        expect(InvalidInputException.class, "sample set cannot be deleted", () -> sets.delete(sampleSet, "user1"));
+        expect(InvalidInputException.class, "another user's set cannot be deleted", () -> sets.delete(set, "user2"));
+        sets.delete(set, "user1");
+        int removed = attempts.deleteForSet(set);
+        StudySetManager sets3 = new StudySetManager(noKeyAi);
+        sets3.load();
+        AttemptManager attempts3 = new AttemptManager(noKeyAi);
+        attempts3.load();
+        check(sets3.findById("S0001") == null && !Files.exists(tmp.resolve("notes").resolve("S0001.txt"))
+                && !Files.exists(FileManager.sourcePath("S0001.txt")), "deleted set, notes and source stay gone after reload");
+        check(removed == 1 && attempts3.listFor("user1").length == 0, "the deleted set's attempts are removed");
+
         // 10. AI HTTP helpers
         String body = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"reasoning_content\":\"skip\","
                 + "\"content\":\"Hi \\\"there\\\"\\nA\\u00e9\"}}]}";
         check(AIService.extractContent(body).equals("Hi \"there\"\nAé"), "extractContent unescapes JSON");
-        int[] m5 = AIService.questionMix(5), m10 = AIService.questionMix(10), m15 = AIService.questionMix(15);
+        int[] m5 = AIService.questionMix(5, Quiz.DEFAULT_MIX), m10 = AIService.questionMix(10, Quiz.DEFAULT_MIX), m15 = AIService.questionMix(15, Quiz.DEFAULT_MIX);
         check(m5[0] == 3 && m5[1] == 1 && m5[2] == 1 && m10[0] == 5 && m10[1] == 2 && m10[2] == 3
                 && m15[0] == 8 && m15[1] == 3 && m15[2] == 4, "question mix 50/20/30");
 

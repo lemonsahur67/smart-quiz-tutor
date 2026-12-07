@@ -5,7 +5,9 @@ import java.awt.FlowLayout;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import exception.QuizAppException;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
@@ -24,28 +26,28 @@ class HomePanel extends JPanel {
 
         JPanel top = new JPanel(new BorderLayout());
         top.add(welcome, BorderLayout.NORTH);
-        top.add(new JLabel("Your study sets (double-click to open the notes):"), BorderLayout.SOUTH);
+        top.add(new JLabel("Your study sets (double-click to open the notes and their quizzes):"), BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         add(new JScrollPane(list), BorderLayout.CENTER);
 
         JButton create = new JButton("New study set");
-        JButton notes = new JButton("Open notes");
-        JButton quiz = new JButton("Take quiz");
+        JButton notes = new JButton("Open notes & quizzes");
+        JButton delete = new JButton("Delete");
         JButton history = new JButton("History");
         JButton logout = new JButton("Log out");
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
         buttons.add(create);
         buttons.add(notes);
-        buttons.add(quiz);
+        buttons.add(delete);
         buttons.add(history);
         buttons.add(logout);
         add(buttons, BorderLayout.SOUTH);
 
         create.addActionListener(e -> frame.showNewStudySet());
         notes.addActionListener(e -> { if (selected() != null) frame.showNotes(selected()); });
-        quiz.addActionListener(e -> { if (selected() != null) frame.startQuiz(selected()); });
+        delete.addActionListener(e -> deleteSelected());
         history.addActionListener(e -> frame.showHistory());
         logout.addActionListener(e -> frame.logout());
         list.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -59,6 +61,24 @@ class HomePanel extends JPanel {
     void refresh() {
         welcome.setText("Welcome, " + frame.getCurrentUser().getUsername());
         list.setListData(frame.sets.listFor(frame.getCurrentUser().getUsername()));
+    }
+
+    /** Asks first, then deletes the set and its quiz history. */
+    private void deleteSelected() {
+        StudySet s = selected();
+        if (s == null) return;
+        int answer = JOptionPane.showConfirmDialog(this,
+                "Delete \"" + s.getTitle() + "\" with its notes, all its quizzes and their results?\nThis cannot be undone.",
+                "Delete study set", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (answer != JOptionPane.YES_OPTION) return;
+        try {
+            String user = frame.getCurrentUser().getUsername();
+            frame.sets.delete(s, user);
+            frame.attempts.deleteForSet(s);
+        } catch (QuizAppException ex) {
+            frame.showError(ex);
+        }
+        refresh();
     }
 
     private StudySet selected() {

@@ -26,11 +26,13 @@ public final class AIResponseParser {
         return m.find() ? new int[] {m.start(), m.end()} : null;
     }
 
+    /** The text after ===NOTES=== (up to ===QUIZ=== if the AI added one). */
     public static String parseNotes(String reply) throws InvalidAIResponseException {
         int[] n = find(reply, "NOTES");
+        if (n == null) throw new InvalidAIResponseException("The AI reply is missing the notes section. Please try again.");
         int[] q = find(reply, "QUIZ");
-        if (n == null || q == null || q[0] < n[1]) throw new InvalidAIResponseException("The AI reply is missing the notes or quiz section. Please try again.");
-        String notes = reply.substring(n[1], q[0]).trim();
+        int end = q != null && q[0] > n[1] ? q[0] : reply.length();
+        String notes = reply.substring(n[1], end).trim().replaceAll("```\\s*$", "").trim();
         if (notes.isEmpty()) throw new InvalidAIResponseException("The AI returned empty notes. Please try again.");
         return notes;
     }

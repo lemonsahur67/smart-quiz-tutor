@@ -9,11 +9,12 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import model.Attempt;
+import model.Quiz;
 import model.StudySet;
 
 /** Past attempts of the logged-in student. */
 class HistoryPanel extends JPanel {
-    private static final String[] COLUMNS = {"Date", "Study set", "Score", "Status"};
+    private static final String[] COLUMNS = {"Date", "Study set", "Quiz", "Score", "Status"};
 
     private final MainFrame frame;
     private final JScrollPane tableHolder = new JScrollPane();
@@ -40,9 +41,10 @@ class HistoryPanel extends JPanel {
                 frame.showInfo("Please select an attempt first.");
                 return;
             }
-            StudySet set = frame.sets.findById(rows[r].getSetId());
-            if (set == null) frame.showInfo("The study set for this attempt no longer exists.");
-            else frame.showResult(rows[r], set);
+            Quiz quiz = frame.sets.findQuiz(rows[r].getQuizId());
+            StudySet set = quiz == null ? null : frame.sets.findById(quiz.getSetId());
+            if (set == null) frame.showInfo("The quiz for this attempt no longer exists.");
+            else frame.showResult(rows[r], set, quiz);
         });
         home.addActionListener(e -> frame.showHome());
     }
@@ -51,10 +53,12 @@ class HistoryPanel extends JPanel {
         rows = frame.attempts.listFor(frame.getCurrentUser().getUsername());
         Object[][] data = new Object[rows.length][];
         for (int i = 0; i < rows.length; i++) {
-            StudySet set = frame.sets.findById(rows[i].getSetId());
+            Quiz quiz = frame.sets.findQuiz(rows[i].getQuizId());
+            StudySet set = quiz == null ? null : frame.sets.findById(quiz.getSetId());
             data[i] = new Object[] {
                 rows[i].getDate().replace('T', ' '),
                 set == null ? "(missing)" : set.getTitle(),
+                quiz == null ? "" : quiz.getCount() + " questions, " + quiz.getDifficulty().toLowerCase(),
                 rows[i].getScore() + " / " + rows[i].getTotal(),
                 rows[i].getStatus()
             };

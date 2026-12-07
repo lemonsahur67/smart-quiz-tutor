@@ -22,6 +22,7 @@ class ResultPanel extends JPanel {
     private final JButton markNow = new JButton("Mark now");
     private Attempt attempt;
     private StudySet set;
+    private Quiz original;
 
     ResultPanel(MainFrame frame) {
         super(new BorderLayout(10, 10));
@@ -42,7 +43,7 @@ class ResultPanel extends JPanel {
         add(new JScrollPane(review), BorderLayout.CENTER);
 
         JButton retry = new JButton("Retry same quiz");
-        JButton fresh = new JButton("New questions from same notes");
+        JButton fresh = new JButton("Back to notes and quizzes");
         JButton home = new JButton("Home");
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
         buttons.add(markNow);
@@ -51,23 +52,24 @@ class ResultPanel extends JPanel {
         buttons.add(home);
         add(buttons, BorderLayout.SOUTH);
 
-        retry.addActionListener(e -> frame.startQuiz(set));
-        fresh.addActionListener(e -> frame.generateNewQuestions(set));
+        retry.addActionListener(e -> frame.startQuiz(set, original));
+        fresh.addActionListener(e -> frame.showNotes(set));
         home.addActionListener(e -> frame.showHome());
         markNow.addActionListener(e -> frame.runAsync("Asking the AI to mark your short answers…", () -> {
-            frame.attempts.markPending(attempt, set);
+            frame.attempts.markPending(attempt, set, original);
             return attempt;
-        }, a -> frame.showResult(a, set)));
+        }, a -> frame.showResult(a, set, original)));
     }
 
-    void show(Attempt a, StudySet s) {
+    void show(Attempt a, StudySet s, Quiz saved) {
         attempt = a;
         set = s;
+        original = saved;
         score.setText("Score: " + a.getScore() + " / " + a.getTotal()
                 + (a.isPending() ? "   (short answers pending AI marking)" : ""));
         markNow.setVisible(a.isPending());
 
-        Quiz quiz = s.getQuiz().copyBlank();
+        Quiz quiz = saved.copyBlank();
         a.applyTo(quiz);
         StringBuilder sb = new StringBuilder("SUMMARY\n").append(a.getSummary()).append("\n\n");
         for (int i = 0; i < quiz.getCount(); i++) {

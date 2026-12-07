@@ -36,17 +36,19 @@ No admin role in this version.
 - Register and log in with username + password.
 - Passwords stored as salted SHA-256 hashes.
 
-### F2. Create a study set (core)
-- **Primary input:** upload a **PDF (max 30 pages, max 18 MB)**. The PDF is sent straight to the ILMU AI; Java does not extract text.
+### F2. Step 1 – make notes (core)
+- **Primary input:** upload **1–5 files** (PDF and/or `.txt`) into one study set. Limits: about 30 PDF pages and 18 MB in total. All files go to the ILMU AI in one request; Java does not extract text from PDFs.
 - **Fallback input:** paste text or pick a `.txt` file (max 50,000 characters) — for when a PDF can't be read.
 - Optional **"Focus on"** box (e.g. "Chapter 3 – Recursion") so the AI only uses that part.
-- Settings: **number of questions (5 / 10 / 15)** and **difficulty (Easy / Medium / Hard)**.
-- Question mix is fixed by the app: ~50% MCQ, ~20% True/False, ~30% Short Answer.
-- One AI call returns both the notes and the quiz.
+- One AI call writes the notes only. No quiz settings at this step.
+- **Same files again → same notes:** if the student already has a study set made from exactly the same files (any order) and the same focus, that set is opened instead (no AI call, no duplicate).
 
-### F3. Notes
-- One-page bullet-point summary grouped by topic.
-- Shown in the app; **Export to .txt** button.
+### F3. Notes and step 2 – make quizzes
+- One-page bullet-point summary grouped by topic. Shown in the app; **Export to .txt** button.
+- Beside the notes: the list of **quizzes made from these notes** (newest first) and **Make new quiz…**.
+- Make new quiz asks, every time: **number of questions (5 / 10 / 15)**, **difficulty (Easy / Medium / Hard)** and **question types in %** (MCQ / True-False / Short Answer, steps of 10, must add up to 100; starts from the last quiz's settings, default 50/20/30). A type set to 0% is never used. The dialog shows the resulting counts, e.g. "= 5 MCQ, 2 True/False, 3 Short answer".
+- One AI call per quiz, reading the original lecture files (not the summary), so questions can go beyond the summary.
+- Sample notes are shared by everyone: a quiz made on a sample is saved in the student's own copy of it.
 
 ### F4. Take quiz
 - One question at a time, Next / Previous.
@@ -60,7 +62,9 @@ No admin role in this version.
 ### F6. History and retry
 - List of the student's study sets and past attempts with scores.
 - **Retry same quiz** (no AI needed to generate).
-- **New questions from same notes** (one AI call, reuses the saved source file).
+- **New questions:** back on the notes screen, Make new quiz with any settings (reuses the saved lecture files).
+- History shows which quiz (questions, difficulty) each attempt was for.
+- **Delete** a study set from Home (asks first): removes its notes, all its quizzes, saved source files and their results. Sample sets cannot be deleted.
 
 ### F7. Offline / demo safety
 - Every study set is saved and can be reopened offline.
@@ -72,17 +76,19 @@ No admin role in this version.
 - Web search for past-year papers
 - Auto-splitting very large notes into chunks
 - .docx / .pptx upload
-- Student-chosen question-type mix, timer mode
+- Timer mode
 
 ## 7. User flow
 
 ```
 Login/Register → Home (my study sets + samples)
-  → New Study Set: upload PDF (or paste text) + focus + count + difficulty → [AI: notes + quiz]
-  → Notes screen (Export .txt) → Start Quiz
+  → New Study Set: upload files (or paste text) + focus → [AI: notes]
+  → Notes screen (Export .txt) + quiz list
+      → Make new quiz… (questions, difficulty, type %) → [AI: quiz]   (repeat any time)
+      → Start quiz
   → Quiz screen → Submit → [AI: marking + feedback]
   → Results screen (score, per-question feedback, summary)
-      → Retry same quiz | New questions from same notes | Home
+      → Retry same quiz | Back to notes and quizzes | Home
 Home → History → open past attempt (read-only results)
 ```
 

@@ -26,36 +26,64 @@ public class AIService {
         this.config = config;
     }
 
-    // ---------- call 1: notes + quiz ----------
+    // ---------- call 1: notes, call 2: a quiz (both read the original lecture files) ----------
 
-    /** Pass either notesText or pdfBytes (the other null). Returns the raw AI reply for AIResponseParser. */
-    public String generateStudySet(String notesText, byte[] pdfBytes, int questionCount, String difficulty, String focus)
-            throws AIServiceException, NotesTooLongException {
-        String system = studySetPrompt(questionCount, difficulty, focus);
-        String userContent;
-        String model;
-        if (pdfBytes != null) {
-            model = config.get("VISION_MODEL", "ilmu-vision-v1.3");
-            String dataUri = "data:application/pdf;base64," + Base64.getEncoder().encodeToString(pdfBytes);
-            userContent = "[{\"type\":\"text\",\"text\":\"Lecture notes attached.\"},"
-                    + "{\"type\":\"image_url\",\"image_url\":{\"url\":" + jsonString(dataUri) + "}}]";
-        } else {
-            model = config.get("TEXT_MODEL", "ilmu-mini-v3.3");
-            userContent = jsonString(notesText);
-        }
-        return send(model, system, userContent);
+    /** notesText (may be null) plus any number of PDFs (may be empty). Returns the raw reply for AIResponseParser.parseNotes. */
+    public String generateNotes(String notesText, byte[][] pdfs, String focus) throws AIServiceException, NotesTooLongException {
+        return ask(notesPrompt(focus), notesText, pdfs);
     }
 
-    static String studySetPrompt(int n, String difficulty, String focus) {
-        int[] mix = questionMix(n);
-        String focusPart = focus == null || focus.isBlank() ? "" : " (focus only on: " + focus.trim() + ")";
-        return "You are a university study tutor. Using ONLY the lecture notes provided" + focusPart + ",\n"
-                + "write a revision summary and a quiz at " + difficulty.toLowerCase() + " difficulty.\n\n"
+    /** Same sources as generateNotes. Returns the raw reply for AIResponseParser.parseQuiz. */
+    public String generateQuiz(String notesText, byte[][] pdfs, int questionCount, String difficulty, String focus,
+                               int[] mixPercent) throws AIServiceException, NotesTooLongException {
+        return ask(quizPrompt(questionCount, difficulty, focus, mixPercent), notesText, pdfs);
+    }
+
+    private String ask(String system, String notesText, byte[][] pdfs) throws AIServiceException, NotesTooLongException {
+        if (pdfs == null || pdfs.length == 0) {
+            return send(config.get("TEXT_MODEL", "ilmu-mini-v3.3"), system, jsonString(notesText));
+        }
+        return send(config.get("VISION_MODEL", "ilmu-vision-v1.3"), system, pdfContent(notesText, pdfs));
+    }
+
+    /** JSON content array: one text part, then one part per PDF (as a data URI). */
+    public static String pdfContent(String notesText, byte[][] pdfs) {
+        boolean hasText = notesText != null && !notesText.isBlank();
+        String intro = pdfs.length == 1 && !hasText ? "Lecture notes attached."
+                : "The lecture notes are in " + pdfs.length + " attached PDF file(s)" + (hasText ? " and the text below" : "")
+                  + ". Use ALL of them.";
+        StringBuilder sb = new StringBuilder("[{\"type\":\"text\",\"text\":").append(jsonString(intro)).append("}");
+        for (byte[] pdf : pdfs) {
+            String dataUri = "data:application/pdf;base64," + Base64.getEncoder().encodeToString(pdf);
+            sb.append(",{\"type\":\"image_url\",\"image_url\":{\"url\":").append(jsonString(dataUri)).append("}}");
+        }
+        // text notes go after the PDFs: placed before them, the model tended to ignore the PDFs
+        if (hasText) sb.append(",{\"type\":\"text\",\"text\":").append(jsonString("Text notes:\n" + notesText)).append("}");
+        return sb.append("]").toString();
+    }
+
+    private static String focusPart(String focus) {
+        return focus == null || focus.isBlank() ? "" : " (focus only on: " + focus.trim() + ")";
+    }
+
+    static String notesPrompt(String focus) {
+        return "You are a university study tutor. Using ONLY the lecture notes provided" + focusPart(focus) + ",\n"
+                + "write a one-page revision summary that covers every topic in them.\n\n"
                 + "Reply in EXACTLY this format, nothing else:\n"
                 + AIResponseParser.NOTES + "\n"
-                + "<one-page summary, bullet points starting with \"- \", grouped under \"## Topic\" headings>\n"
+                + "<bullet points starting with \"- \", grouped under \"## Topic\" headings>";
+    }
+
+    static String quizPrompt(int n, String difficulty, String focus, int[] mixPercent) {
+        int[] mix = questionMix(n, mixPercent);
+        String[] names = {"MCQ", "TF", "SA"};
+        String skip = "";
+        for (int t = 0; t < 3; t++) if (mix[t] == 0) skip += " Do NOT write any " + names[t] + " lines.";
+        return "You are a university examiner. Using ONLY the lecture notes provided" + focusPart(focus) + ",\n"
+                + "write an exam-style quiz at " + difficulty.toLowerCase() + " difficulty, spread across all the topics.\n\n"
+                + "Reply in EXACTLY this format, nothing else:\n"
                 + AIResponseParser.QUIZ + "\n"
-                + "<exactly " + n + " lines: " + mix[0] + " MCQ, " + mix[1] + " TF, " + mix[2] + " SA lines, one question per line>\n\n"
+                + "<exactly " + n + " lines: " + mix[0] + " MCQ, " + mix[1] + " TF, " + mix[2] + " SA lines, one question per line>" + skip + "\n\n"
                 + "Line formats (use | only as a separator, never inside text):\n"
                 + "MCQ|question|option A|option B|option C|option D|correct letter A-D\n"
                 + "TF|statement|TRUE or FALSE\n"
@@ -68,11 +96,26 @@ public class AIService {
                 + "SA|Why is a base case needed in recursion?|It stops the recursive calls; without it the method never ends.";
     }
 
-    /** {MCQ, TF, SA} counts: about 50% / 20% / 30%. */
-    public static int[] questionMix(int n) {
-        int mcq = Math.round(n * 0.5f);
-        int tf = Math.round(n * 0.2f);
-        return new int[] {mcq, tf, n - mcq - tf};
+    /**
+     * {MCQ, TF, SA} question counts for n questions from percentages that add up to 100.
+     * Each type gets its whole share; the 1-2 left over go to the biggest fractions (a 0% type never gets one).
+     */
+    public static int[] questionMix(int n, int[] pct) {
+        int[] out = new int[3];
+        int[] fraction = new int[3];
+        int left = n;
+        for (int t = 0; t < 3; t++) {
+            out[t] = n * pct[t] / 100;
+            fraction[t] = pct[t] == 0 ? -1 : n * pct[t] % 100;
+            left -= out[t];
+        }
+        for (; left > 0; left--) {
+            int best = 0;
+            for (int t = 1; t < 3; t++) if (fraction[t] > fraction[best]) best = t;
+            out[best]++;
+            fraction[best] = -1;
+        }
+        return out;
     }
 
     // ---------- call 2: marking ----------
@@ -143,7 +186,7 @@ public class AIService {
         switch (code) {
             case 401: throw new AIServiceException("The AI API key was rejected. Check API_KEY in config.txt.");
             case 402: throw new AIServiceException("The AI account has no credit left.");
-            case 413: throw new NotesTooLongException("The PDF is too large for the AI (max 30 pages). Upload one chapter at a time.");
+            case 413: throw new NotesTooLongException("The PDF files are too large for the AI (about 30 pages in total). Upload fewer pages at a time.");
             case 429: throw new AIServiceException("Too many AI requests or quota used up. Wait a minute and try again.");
             case 503: throw new AIServiceException("The AI took too long to answer. Try fewer pages or try again.");
             default: throw new AIServiceException("The AI service returned error " + code + ": " + detail);

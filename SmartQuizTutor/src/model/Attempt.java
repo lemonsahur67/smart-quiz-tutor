@@ -5,14 +5,14 @@ import service.FileManager;
 
 /**
  * One try at a quiz: the student's answers, marks and feedback.
- * attempts.txt line: attemptId|setId|username|date|status|score|total|summary
+ * attempts.txt line: attemptId|quizId|username|date|status|score|total|summary
  * answers.txt line:  attemptId|no|studentAnswer|marks|feedback
  */
 public class Attempt {
     public static final String MARKED = "MARKED";
     public static final String PENDING = "PENDING";
 
-    private final String attemptId, setId, username, date;
+    private final String attemptId, quizId, username, date;
     private String status;
     private int score;
     private final int total;
@@ -23,10 +23,10 @@ public class Attempt {
     private final String[] feedback = new String[Quiz.MAX_QUESTIONS];
     private int questionCount = 0;
 
-    public Attempt(String attemptId, String setId, String username, String date,
+    public Attempt(String attemptId, String quizId, String username, String date,
                    String status, int score, int total, String summary) {
         this.attemptId = attemptId;
-        this.setId = setId;
+        this.quizId = quizId;
         this.username = username;
         this.date = date;
         this.status = status;
@@ -35,9 +35,9 @@ public class Attempt {
         this.summary = summary;
     }
 
-    public static Attempt fromQuiz(String attemptId, String setId, String username, String date,
+    public static Attempt fromQuiz(String attemptId, String quizId, String username, String date,
                                    Quiz quiz, String summary) {
-        Attempt a = new Attempt(attemptId, setId, username, date, PENDING, 0, quiz.getTotalMarks(), summary);
+        Attempt a = new Attempt(attemptId, quizId, username, date, PENDING, 0, quiz.getTotalMarks(), summary);
         a.updateFrom(quiz, summary);
         return a;
     }
@@ -71,7 +71,7 @@ public class Attempt {
     }
 
     public String getAttemptId() { return attemptId; }
-    public String getSetId() { return setId; }
+    public String getQuizId() { return quizId; }
     public String getUsername() { return username; }
     public String getDate() { return date; }
     public String getStatus() { return status; }
@@ -81,7 +81,7 @@ public class Attempt {
     public boolean isPending() { return PENDING.equals(status); }
 
     public String toFileLine() {
-        return FileManager.join(attemptId, setId, username, date, status,
+        return FileManager.join(attemptId, quizId, username, date, status,
                 String.valueOf(score), String.valueOf(total), summary);
     }
 

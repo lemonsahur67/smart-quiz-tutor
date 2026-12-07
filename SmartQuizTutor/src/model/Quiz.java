@@ -1,11 +1,21 @@
 package model;
 
-/** The questions of one study set, stored in a plain array with a counter. */
+import exception.DataFileException;
+import service.FileManager;
+
+/**
+ * One quiz made from a study set's notes, with its own settings; the questions sit in a plain array with a counter.
+ * quizzes.txt line: quizId|setId|difficulty|mix|createdAt   (mix = MCQ/TF/SA percentages, e.g. 50/20/30)
+ */
 public class Quiz {
     public static final int MAX_QUESTIONS = 15;
+    /** MCQ / True-False / Short-answer percentages used when the student does not choose. */
+    public static final int[] DEFAULT_MIX = {50, 20, 30};
 
     private final Question[] questions;
     private int count = 0;
+    private String quizId = "", setId = "", difficulty = "MEDIUM", createdAt = "";
+    private int[] mix = DEFAULT_MIX;
 
     public Quiz() {
         this(MAX_QUESTIONS);
@@ -56,9 +66,54 @@ public class Quiz {
         return blank;
     }
 
+    /** A fresh answer sheet: same questions and settings, no answers or marks. */
     public Quiz copyBlank() {
         Quiz copy = new Quiz();
         for (int i = 0; i < count; i++) copy.add(questions[i].copyBlank());
+        copy.setInfo(quizId, setId, difficulty, mix, createdAt);
         return copy;
+    }
+
+    public void setInfo(String quizId, String setId, String difficulty, int[] mix, String createdAt) {
+        this.quizId = quizId;
+        this.setId = setId;
+        this.difficulty = difficulty;
+        this.mix = new int[] {mix[0], mix[1], mix[2]};
+        this.createdAt = createdAt;
+    }
+
+    public String getQuizId() { return quizId; }
+    public String getSetId() { return setId; }
+    public String getDifficulty() { return difficulty; }
+    public int[] getMix() { return new int[] {mix[0], mix[1], mix[2]}; }
+    public String getCreatedAt() { return createdAt; }
+
+    public String toFileLine() {
+        return FileManager.join(quizId, setId, difficulty, mix[0] + "/" + mix[1] + "/" + mix[2], createdAt);
+    }
+
+    public static Quiz fromLine(String line) throws DataFileException {
+        String[] f = FileManager.split(line);
+        if (f.length != 5) throw new DataFileException("Corrupt line in quizzes.txt: " + line);
+        Quiz q = new Quiz();
+        q.setInfo(f[0], f[1], f[2], parseMix(f[3], line), f[4]);
+        return q;
+    }
+
+    /** "50/20/30" -> {50, 20, 30}. */
+    public static int[] parseMix(String text, String line) throws DataFileException {
+        String[] p = text.split("/");
+        try {
+            return new int[] {Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])};
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+            throw new DataFileException("Corrupt question mix: " + line);
+        }
+    }
+
+    /** Text shown in the quiz list on the notes screen. */
+    @Override
+    public String toString() {
+        String when = createdAt.length() >= 16 ? createdAt.substring(5, 16).replace('T', ' ') : createdAt;
+        return count + " questions, " + difficulty.toLowerCase() + ", " + mix[0] + "/" + mix[1] + "/" + mix[2] + "  (" + when + ")";
     }
 }

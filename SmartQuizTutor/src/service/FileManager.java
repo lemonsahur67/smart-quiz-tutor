@@ -129,6 +129,21 @@ public final class FileManager {
         return file("sources").resolve(fileName);
     }
 
+    /** list + picked, skipping any file already in the list (same path; File.equals ignores case on Windows). */
+    public static File[] addUnique(File[] list, File[] picked) {
+        File[] out = new File[list.length + picked.length];
+        int n = 0;
+        for (File f : list) out[n++] = f;
+        for (File f : picked) {
+            boolean seen = false;
+            for (int i = 0; i < n && !seen; i++) seen = out[i].getAbsoluteFile().equals(f.getAbsoluteFile());
+            if (!seen) out[n++] = f;
+        }
+        File[] exact = new File[n];
+        for (int i = 0; i < n; i++) exact[i] = out[i];
+        return exact;
+    }
+
     public static void exportNotes(String title, String notes, File target) throws IOException {
         writeText(target.toPath(), title + System.lineSeparator() + System.lineSeparator()
                 + notes.replace("\n", System.lineSeparator()));

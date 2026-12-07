@@ -22,6 +22,7 @@ import manager.AttemptManager;
 import manager.StudySetManager;
 import manager.UserManager;
 import model.Attempt;
+import model.Quiz;
 import model.StudySet;
 import model.User;
 import service.AIService;
@@ -146,25 +147,19 @@ public class MainFrame extends JFrame {
         cards.show(root, NOTES);
     }
 
-    void startQuiz(StudySet set) {
-        quizPanel.start(set);
+    void startQuiz(StudySet set, Quiz quiz) {
+        quizPanel.start(set, quiz);
         cards.show(root, QUIZ);
     }
 
-    void showResult(Attempt attempt, StudySet set) {
-        resultPanel.show(attempt, set);
+    void showResult(Attempt attempt, StudySet set, Quiz quiz) {
+        resultPanel.show(attempt, set, quiz);
         cards.show(root, RESULT);
     }
 
     void showHistory() {
         historyPanel.refresh();
         cards.show(root, HISTORY);
-    }
-
-    /** Shared by Notes and Result screens: one AI call, then open the new set's notes. */
-    void generateNewQuestions(StudySet set) {
-        runAsync("Writing new questions from the same notes…", () ->
-                sets.regenerate(set, currentUser.getUsername(), set.getQuiz().getCount()), this::showNotes);
     }
 
     // ---------- dialogs ----------
