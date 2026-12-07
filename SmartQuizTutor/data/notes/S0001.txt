@@ -1,0 +1,28 @@
+## What an array is
+- A fixed-size container holding many values of the same type under one name.
+- Each value is an element, found by its index; indexes start at 0 and end at length - 1.
+
+## Creating arrays
+- int[] marks = new int[5]; creates 5 ints, all 0.
+- String[] names = {"Ali", "Mei", "Raj"}; creates and fills an array of length 3.
+- The size cannot change after creation; read it with marks.length (a field, no brackets).
+
+## Default values
+- Numbers start as 0, boolean as false, object references (e.g. String) as null.
+
+## Using elements
+- Write: marks[0] = 85;  Read the last one: marks[marks.length - 1].
+- An index below 0 or >= length throws ArrayIndexOutOfBoundsException.
+
+## Looping
+- Classic for loop with an index when you need to change elements.
+- Enhanced for loop (for (int m : marks)) to read every element.
+
+## Arrays of objects with a counter
+- Keep an int count of how many slots are used; add with students[count++] = s.
+- Remove index k by shifting later elements left, then count--.
+- When full, create a bigger array and copy everything across.
+
+## 2D arrays and methods
+- int[][] grid = new int[3][4]; grid.length = rows, grid[0].length = columns.
+- Methods receive a reference to the same array, so changes to elements are seen by the caller.

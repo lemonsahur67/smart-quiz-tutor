@@ -1,0 +1,41 @@
+WIX1002 Fundamentals of Programming - Lecture: Arrays in Java
+
+1. What is an array?
+An array is a fixed-size container that stores many values of the SAME type under one name.
+Each value is called an element and is reached by its index. Indexes start at 0, so an array
+of length 5 has indexes 0 to 4.
+
+2. Declaring and creating arrays
+int[] marks = new int[5];          // five ints, all start as 0
+String[] names = {"Ali", "Mei", "Raj"};   // array initializer, length 3
+The length is fixed when the array is created and can be read with marks.length (no brackets,
+it is a field, not a method).
+
+3. Default values
+Numeric elements start as 0, boolean as false, char as '\u0000', and object references
+(for example String) as null.
+
+4. Accessing elements
+marks[0] = 85;           // write the first element
+int last = marks[marks.length - 1];   // read the last element
+Using an index below 0 or >= length throws ArrayIndexOutOfBoundsException at run time.
+
+5. Looping over arrays
+for (int i = 0; i < marks.length; i++) { total += marks[i]; }
+Enhanced for loop (read-only use): for (int m : marks) { total += m; }
+
+6. Arrays of objects and a counter
+Student[] students = new Student[100];
+int count = 0;
+students[count++] = new Student("Ali");   // add at the end
+To remove index k, shift every later element one place to the left and decrease count.
+When the array is full, create a bigger array and copy the elements across.
+
+7. Two-dimensional arrays
+int[][] grid = new int[3][4];   // 3 rows, 4 columns
+grid[1][2] = 7;
+grid.length is the number of rows; grid[0].length is the number of columns.
+
+8. Passing arrays to methods
+Arrays are objects, so a method receives a reference to the same array. Changes made to the
+elements inside the method are visible to the caller.

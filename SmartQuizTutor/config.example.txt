@@ -1,0 +1,8 @@
+# Copy this file to config.txt and put your real ILMU API key below.
+# Do NOT put config.txt (with the real key) in the submission zip.
+API_KEY=PUT_YOUR_KEY_HERE
+API_URL=https://api.ilmu.ai/v1/chat/completions
+# Model for pasted / .txt notes and for marking
+TEXT_MODEL=ilmu-mini-v3.3
+# Model for PDF uploads - must accept PDF input (check the ILMU docs/console)
+VISION_MODEL=ilmu-vision-v1.3

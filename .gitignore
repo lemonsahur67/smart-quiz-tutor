@@ -1,0 +1,15 @@
+# Secret: real API key
+config.txt
+
+# Build output
+out/
+*.tmp
+
+# Personal data created by running the app (only the sample study set is shipped)
+SmartQuizTutor/data/users.txt
+SmartQuizTutor/data/attempts.txt
+SmartQuizTutor/data/answers.txt
+
+# Not part of this project
+SmartQuiz/
+*.pdf

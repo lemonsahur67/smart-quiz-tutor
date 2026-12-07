@@ -1,0 +1,10 @@
+S0001|1|MCQ|What is the index of the first element in a Java array?|1|0|-1|It depends on the array type|B
+S0001|2|MCQ|What happens when you read marks[5] from an array created with new int[5]?|It returns 0|It returns null|An ArrayIndexOutOfBoundsException is thrown|The array grows to size 6|C
+S0001|3|MCQ|What is the default value of each element in new String[3]?|An empty string ""|null|0|The text "null"|B
+S0001|4|MCQ|How do you get the number of columns of int[][] grid = new int[3][4]?|grid.length|grid.length()|grid[0].length|grid.columns|C
+S0001|5|MCQ|Which statement correctly adds Student s to the end of Student[] students using a counter called count?|students[count] = s; count--;|students[count++] = s;|students.add(s);|students[students.length] = s;|B
+S0001|6|TF|The size of a Java array can be changed after it is created.|FALSE
+S0001|7|TF|When an array is passed to a method, changes to its elements inside the method are seen by the caller.|TRUE
+S0001|8|SA|Explain how to remove the element at index k from an array that uses a count variable.|Shift every element after index k one place to the left (element i+1 moves to i), then decrease count by one so the last used slot is no longer counted.
+S0001|9|SA|What should a program do when it needs to add an element but the array is already full?|Create a new, larger array (for example twice the size), copy all existing elements into it, then use the new array and add the element.
+S0001|10|SA|Why does the enhanced for loop (for (int m : marks)) not let you change the array's elements?|Because m is a copy of each element's value, so assigning to m changes only the local variable, not the element stored in the array.
