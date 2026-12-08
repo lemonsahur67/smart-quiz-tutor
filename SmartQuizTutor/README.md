@@ -28,6 +28,17 @@ IntelliJ: open this folder, mark `src` as Sources Root, set the working director
 
 Always run from this folder: the app reads `config.txt` and the `data/` folder from the working directory.
 
+## Run with Docker (no JDK needed)
+For teammates without JDK 17. Needs Docker Desktop (or Docker on Linux). From this folder:
+```
+docker compose up --build
+```
+Then open http://localhost:6080/vnc.html?autoconnect=1&resize=scale in a browser; the app window appears there.
+- Do the Setup step (`config.txt`) first for AI features.
+- This folder is shared with the container, so `data/` is saved on your computer, and code edits apply after restarting (`Ctrl+C`, then `docker compose up`).
+- Self-test in Docker: `docker compose run --rm app test`
+- PDF upload: copy the PDF into this folder first; inside the app it is under `/app`.
+
 ## Self-test
 ```
 java -cp out SelfTest

@@ -1,0 +1,10 @@
+# Run from this folder:  docker compose up --build   then open
+# http://localhost:6080/vnc.html?autoconnect=1&resize=scale
+services:
+  app:
+    build: .
+    image: smart-quiz-tutor
+    ports:
+      - "127.0.0.1:6080:6080"   # the screen has no password, so only this computer can open it
+    volumes:
+      - .:/app                  # source, config.txt and data/ stay on your computer; edits show on restart
