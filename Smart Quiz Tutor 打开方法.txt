@@ -1,0 +1,39 @@
+Smart Quiz Tutor 打开方法
+==========================
+
+一、准备
+1. 解压我发的 SmartQuizTutor-share.zip。
+2. 在解压出来的文件夹里，把 config.example.txt 复制一份，改名为 config.txt。
+3. 用记事本打开 config.txt，把 PUT_YOUR_KEY_HERE 换成我私下发给你的 API key，然后保存。
+   - 没有 key 也能打开，但 AI 功能（生成笔记、出题、批改简答题）用不了。
+
+
+二、打开 App（两种方法选一种）
+
+方法 A：用 Docker（不用装 Java，推荐）
+1. 安装并打开 Docker Desktop：https://www.docker.com/products/docker-desktop
+2. 在解压出来的文件夹里打开终端（Windows：在文件夹空白处按住 Shift 右键，选"在终端中打开"），输入：
+
+   docker compose up --build
+
+3. 第一次要下载，大概要等几分钟。看到 Smart Quiz Tutor is starting 之后，用浏览器打开：
+   http://localhost:6080/vnc.html?autoconnect=1&resize=scale
+4. App 会显示在浏览器里。
+5. 关闭：在终端按 Ctrl + C。下次打开只要输入 docker compose up。
+
+注意：要上传 PDF 的话，先把 PDF 复制到这个文件夹里，再在 App 里的 /app 文件夹中选择它。
+
+
+方法 B：电脑已装 JDK 17 或更新版本
+在解压出来的文件夹里打开 PowerShell，依次输入：
+
+   javac --release 17 -encoding UTF-8 -d out (Get-ChildItem -Recurse src -Filter *.java).FullName
+   java -cp out gui.MainFrame
+
+（Mac / Linux 用 README.md 里的命令。）
+
+
+三、使用
+先注册账号，再登录。可以先打开自带的示例笔记试一试，也可以上传自己的 PDF 或文字笔记来生成笔记和测验。
+
+有问题的话，把终端里的错误信息截图发给我。

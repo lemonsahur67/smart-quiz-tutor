@@ -1,0 +1,140 @@
+SMART QUIZ & STUDY TUTOR - VIDEO SCRIPT
+Group ___ | FOP Hackathon 2026, Track 1 | Total time: about 6 min 50 s
+
+HOW TO USE THIS SCRIPT
+- One person (the presenter) shares the screen in Google Meet: the slides, the code editor AND the app.
+- [SLIDE x] = presenter shows that slide.  [APP: ...] = presenter does this in the app.
+- [CODE: ...] = presenter opens this file in the code editor (VS Code or IntelliJ).
+- Read slowly and clearly. Short pauses are OK. Fill in every ___ before recording.
+- Before recording: open the SmartQuizTutor folder in the code editor, start the app, check config.txt has the API key, have a lecture PDF
+  and a .docx file ready. The AI can take up to 1 minute: cut the waiting out later.
+
+PART 1 - INTRODUCTION (Leader)   0:00 - 1:05
+
+[SLIDE 1 - Title]
+LEADER: Hello everyone. We are Group ___. Our project is the Smart Quiz and Study Tutor, for Track 1.
+LEADER: I am ___, the team leader. My contribution: I led the team, and I wrote the main backend code.
+
+[SLIDE 2 - Why we made this app]
+LEADER: Why did we make this app? We found that lecturer notes are very long.
+LEADER: It is very difficult to read all of them, especially when the exam is around the corner.
+LEADER: So our app helps. You upload your lecture notes. The AI writes short notes for you. Then it makes a quiz. Then it marks your answers and tells you what to revise.
+
+[SLIDE 3 - How to run]
+LEADER: To run it, you need Java 17. Put the API key in config.txt. Then compile, and run gui.MainFrame. You can also use Docker, without installing Java.
+
+[SLIDE 4 - Our team]
+LEADER: Our video has five parts: introduction, code explanation, implementation, live demo, and error handling. Each member presents the part they worked on.
+
+PART 2 - CODE EXPLANATION (Leader)   1:05 - 3:05
+
+[CODE: switch to the code editor. Show the src folder with its 5 package folders]
+LEADER: Now, the code. My contribution here: I wrote the model and manager classes. All the logic is in Java, in five packages.
+
+[CODE: open model/User.java, then model/Student.java]
+LEADER: The model package holds the data. User is an abstract class for the user account. Student extends User.
+
+[CODE: open model/Question.java]
+LEADER: Question is also abstract. It has three subclasses: MCQ, True-False, and Short Answer.
+
+[CODE: open MCQQuestion.java, TrueFalseQuestion.java and ShortAnswerQuestion.java - show getMaxMarks]
+LEADER: Each one has its own marks, and its own way to check the answer.
+
+[CODE: open model/Quiz.java]
+LEADER: Quiz holds up to 15 questions, and works out the score.
+
+[CODE: open model/StudySet.java, then model/Attempt.java]
+LEADER: StudySet holds the short notes and their quizzes. Attempt is one try at a quiz: the answers, marks and feedback.
+
+[CODE: open manager/UserManager.java]
+LEADER: The manager package holds the rules. UserManager does register and login.
+
+[CODE: in UserManager.java, scroll down to add()]
+LEADER: We cannot use ArrayList, so every list is a plain array plus a counter. When the array is full, add copies everything into a new array, two times bigger.
+
+[CODE: open manager/StudySetManager.java, scroll to delete()]
+LEADER: StudySetManager makes notes and quizzes, and deletes study sets. To delete, we shift the items left and make the counter smaller.
+
+[CODE: open manager/AttemptManager.java, scroll to fallbackMark()]
+LEADER: AttemptManager sends answers for marking, and keeps the history. This is polymorphism: the code calls autoMark, and Java runs the right version for each question type.
+
+[CODE: open the service folder: FileManager.java, AIService.java, AIResponseParser.java]
+LEADER: The service package does the work. FileManager reads and writes the text files. AIService talks to the AI. AIResponseParser checks the AI reply.
+
+[CODE: open service/Config.java, then service/PasswordUtil.java]
+LEADER: Config reads the API key. PasswordUtil hashes the passwords.
+
+[CODE: open the exception folder, then QuizAppException.java]
+LEADER: The exception package has QuizAppException, plus 10 custom exceptions.
+
+[CODE: open the gui folder, then gui/MainFrame.java]
+LEADER: The gui package has MainFrame, the main window, and 8 screens: login, home, new study set, notes, quiz settings, quiz, result and history. The screens call the manager methods directly.
+
+[CODE: open SelfTest.java]
+LEADER: Last, SelfTest checks the backend.
+
+PART 3 - IMPLEMENTATION (Member 2)   3:05 - 4:15
+
+[Switch back to the slides]
+[SLIDE 5 - File I/O]
+MEMBER 2: Hello, I am ___. My contribution: I built the file saving and the AI connection.
+MEMBER 2: All data is saved in text files, in the data folder. One line is one record. The fields are split by a bar sign.
+[CODE: open service/FileManager.java - join() and split()]
+MEMBER 2: In FileManager, join builds a line, and split breaks it.
+[CODE: scroll up to escape()]
+MEMBER 2: escape changes any bar sign inside the text, so the text cannot break the line.
+[CODE: scroll down to writeLines()]
+MEMBER 2: writeLines writes to a temp file first, then replaces the real file. So if the app crashes, the old data is safe.
+
+[SLIDE 6 - AI and security]
+MEMBER 2: AIService talks to the ILMU AI, using Java's HttpClient. There are three calls. One: make the notes. Two: make the quiz. Three: mark the answers.
+[CODE: open service/AIResponseParser.java - applyMarking()]
+MEMBER 2: We never trust the AI. AIResponseParser checks every reply. A bad question line is skipped. A mark above the maximum is rejected.
+[CODE: open service/PasswordUtil.java]
+MEMBER 2: Passwords are never saved as plain text. PasswordUtil adds a random salt and uses SHA-256.
+
+PART 4 - LIVE DEMONSTRATION (Member 3)   4:15 - 5:30
+
+[SLIDE 7 - Live demo]
+MEMBER 3: Hello, I am ___. My contribution: I built the GUI screens and tested the app. Now I will show you the app.
+[APP: type a new username and password > Register > Log in]
+MEMBER 3: First, I register a new account and log in.
+[APP: New study set > Add files... > choose a lecture PDF > type a focus (optional) > 3. Make notes]
+MEMBER 3: I upload a lecture PDF. I can also type a focus topic. The AI reads it and writes short notes.
+[APP: the notes screen appears]
+MEMBER 3: Here are the short notes. I can export them as a text file.
+[APP: Make new quiz... > 10 questions, Medium, keep the type mix > OK]
+MEMBER 3: Now I make a quiz. I choose 10 questions, medium level, and the mix of question types.
+[APP: Start quiz > answer the MCQ, True-False and short answer questions > Submit quiz]
+MEMBER 3: I answer every question, then submit.
+[APP: the result screen appears]
+MEMBER 3: The AI marks every answer, and explains each mistake. It also tells me what to revise.
+[APP: Home > History. Then close the app, open it again, log in, open History]
+MEMBER 3: History shows all my attempts. I close and open the app again. Everything is still here, because it is saved in text files.
+
+PART 5 - ERROR HANDLING (Member 4)   5:30 - 6:50
+
+[SLIDE 8 - Custom exceptions]
+MEMBER 4: Hello, I am ___. My contribution: I wrote the custom exceptions, the error handling and the SelfTest.
+[CODE: open exception/QuizAppException.java, then DuplicateUserException.java]
+MEMBER 4: We made 10 custom exceptions. They all extend QuizAppException.
+[CODE: open gui/MainFrame.java - showError()]
+MEMBER 4: The manager throws the exception. The GUI catches it, and shows a pop-up. The app never crashes. Let me show you.
+[APP: Log out > type a wrong password > Log in]
+MEMBER 4: Wrong password. InvalidLoginException.
+[APP: type a username that already exists > Register]
+MEMBER 4: A username that already exists. DuplicateUserException.
+[APP: log in > New study set > Add files... > All Files > choose a .docx file > 3. Make notes]
+MEMBER 4: A Word file. UnsupportedFileException.
+[APP: Back > open a study set > Start quiz > Submit quiz with blank answers]
+MEMBER 4: Submit with blank answers. UnansweredQuestionException.
+[APP: Quit > Yes > Home > select the [Sample] set > Delete > Yes]
+MEMBER 4: Delete the sample set. InvalidInputException.
+
+[Switch back to the slides]
+[SLIDE 9 - Safety nets]
+MEMBER 4: Also, if the AI is down, the app still marks MCQ and True-False by itself. Short answers wait for the AI.
+MEMBER 4: A broken line in a file is skipped, so the app still opens. Our SelfTest runs 80 checks, and all 80 pass.
+
+[SLIDE 10 - Thank you]
+LEADER: That is our Smart Quiz and Study Tutor. Thank you for watching.

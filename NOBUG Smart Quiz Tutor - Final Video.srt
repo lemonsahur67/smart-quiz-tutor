@@ -1,0 +1,467 @@
+1
+00:00:03,179 --> 00:00:05,660
+Hello everyone, we are Group NO BUG.
+
+2
+00:00:05,700 --> 00:00:09,184
+Our project is the Smart Quiz and Study Tutor for Track 1.
+
+3
+00:00:09,224 --> 00:00:11,802
+I'm Wong Kaishen, the leader, and these are my teammates.
+
+4
+00:00:11,842 --> 00:00:13,407
+Hello, I'm Xu An Yang.
+
+5
+00:00:13,447 --> 00:00:15,688
+Hello everyone, I'm Yu Ze Yu.
+
+6
+00:00:15,728 --> 00:00:18,483
+Hello everyone, my name is Hong Bin Rui.
+
+7
+00:00:20,120 --> 00:00:21,632
+Why do we make this app?
+
+8
+00:00:21,672 --> 00:00:24,687
+We found that lecture notes can be very, very long,
+
+9
+00:00:24,727 --> 00:00:26,796
+and it's very difficult to read off them,
+
+10
+00:00:26,836 --> 00:00:29,196
+especially when the exam is around the corner.
+
+11
+00:00:29,236 --> 00:00:31,023
+So our app helps.
+
+12
+00:00:31,063 --> 00:00:32,768
+In this app, you can upload your lecture notes,
+
+13
+00:00:32,808 --> 00:00:35,896
+and the AI will write short notes for you.
+
+14
+00:00:35,936 --> 00:00:39,241
+And then the AI will generate a quiz for you.
+
+15
+00:00:39,281 --> 00:00:40,987
+After you've done the quiz,
+
+16
+00:00:41,027 --> 00:00:42,752
+the AI will mark your answer
+
+17
+00:00:42,792 --> 00:00:44,643
+and tell you what you have done wrong,
+
+18
+00:00:44,683 --> 00:00:47,324
+and also what you need to revise more.
+
+19
+00:00:47,364 --> 00:00:50,230
+So, to run it, you need Java 17.
+
+20
+00:00:50,270 --> 00:00:54,157
+You need to put the API key in the config.txt file,
+
+21
+00:00:54,197 --> 00:00:56,266
+and then compile and run gui.MainFrame.
+
+22
+00:00:56,306 --> 00:01:00,163
+You can also use Docker without installing Java.
+
+23
+00:01:02,954 --> 00:01:05,140
+Now, let's have a look at the code.
+
+24
+00:01:05,180 --> 00:01:06,667
+My contribution here is that
+
+25
+00:01:06,707 --> 00:01:09,189
+I wrote the model and manager classes.
+
+26
+00:01:09,253 --> 00:01:11,789
+All the logic is in Java, in five packages.
+
+27
+00:01:11,829 --> 00:01:14,222
+The model package holds the data.
+
+28
+00:01:14,262 --> 00:01:17,022
+User is an abstract class for the user account,
+
+29
+00:01:17,062 --> 00:01:19,188
+and Student extends User.
+
+30
+00:01:19,228 --> 00:01:23,158
+Question is also abstract. It has three subclasses:
+
+31
+00:01:23,198 --> 00:01:25,631
+MCQ, True/False and Short Answer.
+
+32
+00:01:25,671 --> 00:01:27,670
+Each one has its own marks
+
+33
+00:01:27,710 --> 00:01:30,754
+and its own way to check the answer.
+
+34
+00:01:30,794 --> 00:01:34,872
+Quiz holds up to 15 questions and works out the score.
+
+35
+00:01:34,912 --> 00:01:37,854
+StudySet holds the short notes and their quizzes.
+
+36
+00:01:37,894 --> 00:01:43,554
+Attempt is one try at a quiz: the answers, marks and feedback.
+
+37
+00:01:43,594 --> 00:01:46,457
+The manager package holds the rules.
+
+38
+00:01:46,497 --> 00:01:49,520
+UserManager does register and login.
+
+39
+00:01:49,560 --> 00:01:50,824
+We cannot use ArrayList,
+
+40
+00:01:50,864 --> 00:01:54,315
+so every list is a plain array plus a counter.
+
+41
+00:01:54,355 --> 00:01:55,988
+When the array is full,
+
+42
+00:01:56,028 --> 00:02:00,824
+it copies everything into a new array two times bigger.
+
+43
+00:02:00,864 --> 00:02:04,824
+StudySetManager makes notes and quizzes and deletes study sets.
+
+44
+00:02:04,864 --> 00:02:07,733
+To delete, we shift the items left
+
+45
+00:02:07,773 --> 00:02:10,040
+and make the counter smaller.
+
+46
+00:02:10,080 --> 00:02:13,821
+AttemptManager sends answers for marking and keeps the history.
+
+47
+00:02:13,861 --> 00:02:14,981
+This is polymorphism.
+
+48
+00:02:15,021 --> 00:02:20,145
+The code calls autoMark(), and Java runs the right version
+
+49
+00:02:20,185 --> 00:02:22,419
+for each question's type.
+
+50
+00:02:22,459 --> 00:02:25,302
+The service package does the work.
+
+51
+00:02:25,342 --> 00:02:28,443
+FileManager reads and writes the text files.
+
+52
+00:02:28,483 --> 00:02:30,843
+AIService talks to the AI,
+
+53
+00:02:30,883 --> 00:02:33,112
+and AIResponseParser checks the AI reply.
+
+54
+00:02:33,152 --> 00:02:36,603
+The exception package has QuizAppException,
+
+55
+00:02:36,643 --> 00:02:39,518
+plus ten custom exceptions.
+
+56
+00:02:39,558 --> 00:02:44,303
+The GUI package has MainFrame, the main window,
+
+57
+00:02:44,343 --> 00:02:48,375
+and eight screens: Login, Home, New Study Set, Notes,
+
+58
+00:02:48,415 --> 00:02:52,324
+Quiz Settings, Quiz, Result and History.
+
+59
+00:02:55,300 --> 00:02:57,515
+Hello, I am Xu An Yang. My contribution:
+
+60
+00:02:57,555 --> 00:03:00,060
+I built the file saving and the AI connection.
+
+61
+00:03:00,100 --> 00:03:04,497
+All data is saved in text files, in the data folder.
+
+62
+00:03:04,537 --> 00:03:05,806
+One line is one record.
+
+63
+00:03:05,846 --> 00:03:08,933
+The fields are split by a bar sign.
+
+64
+00:03:08,973 --> 00:03:11,872
+In FileManager, join builds a line, and split breaks it.
+
+65
+00:03:11,912 --> 00:03:14,562
+escape changes any bar sign inside the text,
+
+66
+00:03:14,602 --> 00:03:16,417
+so the text cannot break the line.
+
+67
+00:03:16,457 --> 00:03:18,744
+writeLines writes to a temp file first,
+
+68
+00:03:18,784 --> 00:03:24,213
+then replaces the real file.
+
+69
+00:03:24,253 --> 00:03:27,449
+So if the app crashes, the old data is safe.
+
+70
+00:03:27,489 --> 00:03:31,647
+AIService talks to the ILMU AI, using Java's HttpClient.
+
+71
+00:03:31,687 --> 00:03:33,901
+There are three calls.
+
+72
+00:03:33,941 --> 00:03:38,701
+One: make the notes. Two: make the quiz.
+
+73
+00:03:38,741 --> 00:03:41,215
+Three: mark the answers.
+
+74
+00:03:41,255 --> 00:03:42,816
+We never trust the AI.
+
+75
+00:03:42,856 --> 00:03:45,702
+AIResponseParser checks every reply.
+
+76
+00:03:45,742 --> 00:03:47,977
+A bad question line is skipped.
+
+77
+00:03:48,017 --> 00:03:51,513
+A mark above the maximum is rejected.
+
+78
+00:03:51,553 --> 00:03:55,667
+Passwords are never saved as plain text.
+
+79
+00:03:55,707 --> 00:04:00,719
+PasswordUtil adds a random salt and uses SHA-256.
+
+80
+00:04:03,528 --> 00:04:06,979
+Hello, I am Yu Ze Yu. My contribution:
+
+81
+00:04:07,019 --> 00:04:09,743
+I built the GUI screens and tested the app.
+
+82
+00:04:09,783 --> 00:04:11,679
+Now I will show you the app.
+
+83
+00:04:11,719 --> 00:04:16,219
+First, I register a new account and log in.
+
+84
+00:04:19,917 --> 00:04:21,550
+I upload a lecture PDF.
+
+85
+00:04:21,590 --> 00:04:23,914
+I can also type a focus topic.
+
+86
+00:04:23,954 --> 00:04:30,652
+The AI reads it and writes short notes.
+
+87
+00:04:35,308 --> 00:04:35,777
+Here are the short notes.
+
+88
+00:04:35,817 --> 00:04:38,278
+I can export them as a text file.
+
+89
+00:04:38,318 --> 00:04:41,887
+Now I make a quiz. I choose 10 questions,
+
+90
+00:04:41,927 --> 00:04:46,317
+medium level, and the mix of question types.
+
+91
+00:04:51,060 --> 00:04:54,283
+I answer every question, then submit.
+
+92
+00:04:59,083 --> 00:05:03,520
+The AI marks every answer, and explains each mistake.
+
+93
+00:05:03,560 --> 00:05:06,309
+It also tells me what to revise.
+
+94
+00:05:06,349 --> 00:05:08,367
+History shows all my attempts.
+
+95
+00:05:08,407 --> 00:05:12,504
+I close and open the app again.
+
+96
+00:05:15,060 --> 00:05:16,547
+Everything is still here,
+
+97
+00:05:16,587 --> 00:05:20,248
+because it is saved in text files.
+
+98
+00:05:22,948 --> 00:05:28,224
+Hello, I am Hong Bin Rui. My contribution:
+
+99
+00:05:28,264 --> 00:05:31,206
+I wrote the custom exceptions,
+
+100
+00:05:31,246 --> 00:05:34,141
+the error handling and the SelfTest.
+
+101
+00:05:34,181 --> 00:05:36,541
+We made 10 custom exceptions.
+
+102
+00:05:36,581 --> 00:05:40,177
+They all extend QuizAppException.
+
+103
+00:05:40,217 --> 00:05:43,668
+The manager throws the exception.
+
+104
+00:05:43,708 --> 00:05:47,450
+The GUI catches it, and shows a pop-up.
+
+105
+00:05:47,490 --> 00:05:51,507
+The app never crashes. Let me show you.
+
+106
+00:05:51,547 --> 00:05:57,480
+Wrong password: InvalidLoginException.
+
+107
+00:06:00,478 --> 00:06:05,142
+A username that already exists: DuplicateUserException.
+
+108
+00:06:12,646 --> 00:06:14,846
+Submit with blank answers: UnansweredQuestionException.
+
+109
+00:06:18,195 --> 00:06:21,947
+Delete the sample set: InvalidInputException.
+
+110
+00:06:25,147 --> 00:06:30,528
+Also, if the AI is down, the app still marks
+
+111
+00:06:30,568 --> 00:06:32,564
+MCQ and True-False by itself.
+
+112
+00:06:32,604 --> 00:06:35,328
+Short answers wait for the AI.
+
+113
+00:06:35,368 --> 00:06:38,600
+A broken line in a file is skipped,
+
+114
+00:06:38,640 --> 00:06:41,437
+so the app still opens.
+
+115
+00:06:41,477 --> 00:06:47,833
+Our SelfTest runs 80 checks, and all 80 pass.
+
+116
+00:06:47,873 --> 00:06:51,473
+That is our Smart Quiz and Study Tutor.
+
+117
+00:06:51,513 --> 00:06:53,653
+Thank you for watching.
